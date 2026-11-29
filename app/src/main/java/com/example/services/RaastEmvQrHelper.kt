@@ -14,7 +14,9 @@ data class ParsedScannedCode(
     val title: String = "",
     val accountOrIban: String = "",
     val amount: Double? = null,
-    val reference: String = ""
+    val reference: String = "",
+    val holderName: String = "",
+    val cnic: String = ""
 )
 
 enum class ScannedCodeKind {
@@ -175,37 +177,57 @@ object RaastEmvQrHelper {
             val ibanOrAcc = subTags["01"] ?: subTags["02"] ?: subTags["03"] ?: extractIban(trimmed)
             val addData = tags["62"]?.let { parseTlvMap(it) } ?: emptyMap()
             val ref = addData["01"] ?: addData["05"] ?: ""
+            val normalizedHolder = NfcRationCardReader.normalizeExtractedHolderName(merchantName)
             return ParsedScannedCode(
                 rawValue = trimmed,
                 kind = ScannedCodeKind.RAAST_EMV_QR,
                 title = merchantName.ifBlank { "RAAST / Bank QR" },
                 accountOrIban = ibanOrAcc,
                 amount = amount,
-                reference = ref
+                reference = ref,
+                holderName = normalizedHolder
             )
         }
+
+        val extractedName = extractPersonNameFromText(trimmed)
+        val cnicRegex = Regex("\\b\\d{5}-?\\d{7}-?\\d\\b")
+        val cnicMatch = cnicRegex.find(trimmed)?.value.orEmpty()
 
         // 2. Direct IBAN or Bank Account text
         val foundIban = extractIban(trimmed)
         if (foundIban.isNotBlank()) {
-            val nameMatch = Regex("NAME:([^|;\\n]+)", RegexOption.IGNORE_CASE).find(trimmed)?.groupValues?.getOrNull(1)?.trim().orEmpty()
             return ParsedScannedCode(
                 rawValue = trimmed,
                 kind = ScannedCodeKind.BANK_IBAN,
-                title = nameMatch.ifBlank { "Bank Account / IBAN" },
-                accountOrIban = foundIban
+                title = extractedName.ifBlank { "Bank Account / IBAN" },
+                accountOrIban = foundIban,
+                holderName = extractedName,
+                cnic = cnicMatch
             )
         }
 
         // 3. Pakistani CNIC (13 digits) or Ration Card Number
-        val cnicRegex = Regex("\\b\\d{5}-?\\d{7}-?\\d\\b")
-        val cnicMatch = cnicRegex.find(trimmed)?.value
-        if (cnicMatch != null || trimmed.contains("BOP", ignoreCase = true) || trimmed.contains("RASHAN", ignoreCase = true)) {
+        val textWithoutCnic = if (cnicMatch.isNotBlank()) trimmed.replace(cnicMatch, " ") else trimmed
+        val cardDigitsMatch = Regex("(?:\\d[ -]?){12,19}")
+            .findAll(textWithoutCnic)
+            .map { it.value.filter { ch -> ch.isDigit() } }
+            .firstOrNull { it.length in 12..19 }
+            ?.let { NfcRationCardReader.maskCardPan(it) }
+            .orEmpty()
+        if (cnicMatch.isNotBlank() ||
+            trimmed.contains("BOP", ignoreCase = true) ||
+            trimmed.contains("RASHAN", ignoreCase = true) ||
+            trimmed.contains("RATION", ignoreCase = true) ||
+            cardDigitsMatch.isNotBlank()
+        ) {
+            val cardOrCnic = cardDigitsMatch.ifBlank { cnicMatch.ifBlank { trimmed.take(40) } }
             return ParsedScannedCode(
                 rawValue = trimmed,
                 kind = ScannedCodeKind.RATION_OR_CNIC_CARD,
-                title = "Ration Card / CNIC",
-                accountOrIban = cnicMatch ?: trimmed.take(40)
+                title = extractedName.ifBlank { "Ration Card / CNIC" },
+                accountOrIban = cardOrCnic,
+                holderName = extractedName,
+                cnic = cnicMatch
             )
         }
 
@@ -222,9 +244,37 @@ object RaastEmvQrHelper {
         return ParsedScannedCode(
             rawValue = trimmed,
             kind = ScannedCodeKind.GENERIC_QR,
-            title = "Scanned QR / Code",
-            accountOrIban = trimmed.take(60)
+            title = extractedName.ifBlank { "Scanned QR / Code" },
+            accountOrIban = cardDigitsMatch.ifBlank { trimmed.take(60) },
+            holderName = extractedName,
+            cnic = cnicMatch
         )
+    }
+
+    private fun extractPersonNameFromText(text: String): String {
+        val jsonName = Regex("\"(?:name|beneficiaryName|holderName|fullName|cardHolder|customerName)\"\\s*:\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+            .find(text)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        if (jsonName.isNotBlank()) {
+            val formatted = NfcRationCardReader.normalizeExtractedHolderName(jsonName)
+            if (formatted.isNotBlank()) return formatted
+        }
+
+        val kvName = Regex("(?:^|[|\\n;,&])\\s*(?:name|beneficiary|holder|full_?name|cardholder|fn|نام)\\s*[:=]\\s*([^|\\n;&]+)", RegexOption.IGNORE_CASE)
+            .find(text)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        if (kvName.isNotBlank()) {
+            val formatted = NfcRationCardReader.normalizeExtractedHolderName(kvName)
+            if (formatted.isNotBlank()) return formatted
+        }
+
+        val segments = text.split('\n', '|', ';', ',').map { it.trim() }
+        for (seg in segments) {
+            if (seg.isBlank()) continue
+            if (seg.contains("http", ignoreCase = true) || seg.startsWith("PK", ignoreCase = true)) continue
+            if (seg.count { it.isDigit() } > 2) continue
+            val candidate = NfcRationCardReader.normalizeExtractedHolderName(seg)
+            if (candidate.length >= 3) return candidate
+        }
+        return ""
     }
 
     private fun parseTlvMap(payload: String): Map<String, String> {

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Nfc
 import androidx.compose.material.icons.filled.PriceChange
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
@@ -82,6 +83,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.Customer
 import com.example.data.MaryamRationCatalogData
 import com.example.data.Product
 import com.example.data.RationCardBill
@@ -148,6 +150,8 @@ fun MaryamRationCardScreen(
     ) -> Unit,
     onOpenReceipt: (RationCardBill) -> Unit,
     onOpenCharityFund: () -> Unit,
+    customers: List<Customer> = emptyList(),
+    onOpenCardScanner: () -> Unit = {},
     lowStockProducts: List<Product> = emptyList(),
     onOpenLowStockReport: () -> Unit = {}
 ) {
@@ -194,6 +198,7 @@ fun MaryamRationCardScreen(
     var showAddItemDialog by remember { mutableStateOf(false) }
     var editingCartPriceItem by remember { mutableStateOf<RationCartItem?>(null) }
     var showProgramInfoDialog by remember { mutableStateOf(false) }
+    var nameAutoFilledFromCard by remember { mutableStateOf(false) }
 
     LaunchedEffect(scannedNfcCard?.scannedAtMs) {
         val card = scannedNfcCard ?: return@LaunchedEffect
@@ -202,8 +207,8 @@ fun MaryamRationCardScreen(
 
         val detectedNum = when {
             card.maskedPan.isNotBlank() -> card.maskedPan
-            card.ndefText.isNotBlank() -> card.ndefText.take(60)
             card.suggestedCardNumber.isNotBlank() -> card.suggestedCardNumber.take(60)
+            card.ndefText.isNotBlank() -> card.ndefText.take(60)
             else -> card.uidHex
         }
         if (detectedNum.isNotBlank()) {
@@ -212,12 +217,37 @@ fun MaryamRationCardScreen(
             generalCardDigits = detectedNum
         }
 
-        val prevBill = rationBills.firstOrNull { it.cardUid.equals(card.uidHex, ignoreCase = true) }
-        if (prevBill != null) {
-            if (beneficiaryName.isBlank()) beneficiaryName = prevBill.beneficiaryName
-            if (quickLogName.isBlank()) quickLogName = prevBill.beneficiaryName
-            if (cnic.isBlank()) cnic = prevBill.cnic
-            if (phone.isBlank()) phone = prevBill.phone
+        val prevBill = rationBills.firstOrNull { bill ->
+            (card.uidHex.isNotBlank() && bill.cardUid.equals(card.uidHex, ignoreCase = true)) ||
+                (detectedNum.isNotBlank() && bill.cardNumber.equals(detectedNum, ignoreCase = true)) ||
+                (card.cnic.isNotBlank() && bill.cnic.equals(card.cnic, ignoreCase = true))
+        }
+        val matchedCustomer = if (prevBill == null && card.cnic.isNotBlank()) {
+            customers.firstOrNull { it.phone.contains(card.cnic) || it.address.contains(card.cnic) }
+        } else null
+
+        val resolvedName = card.cardholderName.ifBlank {
+            prevBill?.beneficiaryName.orEmpty().ifBlank { matchedCustomer?.name.orEmpty() }
+        }
+        val resolvedCnic = card.cnic.ifBlank { prevBill?.cnic.orEmpty() }
+
+        if (resolvedName.isNotBlank()) {
+            beneficiaryName = resolvedName
+            quickLogName = resolvedName
+            generalCustomerName = resolvedName
+            nameAutoFilledFromCard = true
+        } else {
+            beneficiaryName = ""
+            quickLogName = ""
+            generalCustomerName = ""
+            nameAutoFilledFromCard = false
+        }
+
+        if (resolvedCnic.isNotBlank()) {
+            cnic = resolvedCnic
+        }
+        if (prevBill?.phone?.isNotBlank() == true) {
+            phone = prevBill.phone
         }
     }
         val alreadyUsedThisMonth = remember(cardUid, cnic, cardNumber, rationBills, currentMonthKey) {
@@ -728,20 +758,89 @@ fun MaryamRationCardScreen(
                                 shape = RoundedCornerShape(18.dp),
                                 border = BorderStroke(1.5.dp, if (scannedViaNfc && cardUid.isNotBlank()) ProfitGreen else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
                             ) {
-                                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                        Box(modifier = Modifier.size(38.dp).clip(CircleShape).background(if (scannedViaNfc && cardUid.isNotBlank()) ProfitGreen else EmeraldPrimary), contentAlignment = Alignment.Center) {
-                                            Icon(if (scannedViaNfc && cardUid.isNotBlank()) Icons.Default.CheckCircle else Icons.Default.Nfc, contentDescription = null, tint = Color.White)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(38.dp)
+                                                .clip(CircleShape)
+                                                .background(if (scannedViaNfc && cardUid.isNotBlank()) ProfitGreen else EmeraldPrimary),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (scannedViaNfc && cardUid.isNotBlank()) Icons.Default.CheckCircle else Icons.Default.Nfc,
+                                                contentDescription = null,
+                                                tint = Color.White
+                                            )
                                         }
                                         Column {
-                                            Text(if (scannedViaNfc && cardUid.isNotBlank()) language.pick("کارڈ NFC سے اسکین ہو گیا!", "Card Scanned via NFC!") else language.pick("راشن کارڈ ٹچ کریں یا دستی لکھیں", "Tap Ration Card or enter manually"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                            if (cardUid.isNotBlank()) Text("NFC UID: $cardUid", style = MaterialTheme.typography.labelSmall, color = ProfitGreen)
+                                            Text(
+                                                text = if (scannedViaNfc && cardUid.isNotBlank()) {
+                                                    if (nameAutoFilledFromCard && beneficiaryName.isNotBlank()) {
+                                                        language.pick("کارڈ اسکین: $beneficiaryName", "Card Scanned: $beneficiaryName")
+                                                    } else {
+                                                        language.pick("کارڈ اسکین ہو گیا!", "Card Scanned!")
+                                                    }
+                                                } else {
+                                                    language.pick("راشن کارڈ ٹچ کریں یا QR اسکین کریں", "Tap Ration Card or Scan QR")
+                                                },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (cardUid.isNotBlank()) {
+                                                Text(
+                                                    text = "${cardNumber.ifBlank { cardUid }} • UID: $cardUid",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = ProfitGreen,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
                                     }
-                                    if (nfcStatus == NfcHardwareStatus.DISABLED) {
-                                        FilledTonalButton(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) } }) { Text(language.pick("NFC آن", "Enable NFC")) }
-                                    } else if (cardUid.isNotBlank()) {
-                                        TextButton(onClick = { cardUid = ""; scannedViaNfc = false; onClearScannedNfc() }) { Text(language.pick("صاف کریں", "Clear")) }
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        IconButton(
+                                            onClick = onOpenCardScanner,
+                                            modifier = Modifier.testTag("pos_open_card_qr_scanner")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.QrCodeScanner,
+                                                contentDescription = language.pick("کارڈ QR اسکین کریں", "Scan Card QR"),
+                                                tint = EmeraldPrimary
+                                            )
+                                        }
+                                        if (nfcStatus == NfcHardwareStatus.DISABLED) {
+                                            FilledTonalButton(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) } }) {
+                                                Text(language.pick("NFC آن", "Enable NFC"))
+                                            }
+                                        } else if (cardUid.isNotBlank()) {
+                                            TextButton(
+                                                onClick = {
+                                                    cardUid = ""
+                                                    cardNumber = ""
+                                                    beneficiaryName = ""
+                                                    cnic = ""
+                                                    scannedViaNfc = false
+                                                    nameAutoFilledFromCard = false
+                                                    onClearScannedNfc()
+                                                }
+                                            ) {
+                                                Text(language.pick("صاف کریں", "Clear"))
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -749,9 +848,59 @@ fun MaryamRationCardScreen(
                         item {
                             Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(value = beneficiaryName, onValueChange = { beneficiaryName = it }, label = { Text(language.pick("صارف کا نام*", "Beneficiary Name*")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                    OutlinedTextField(
+                                        value = beneficiaryName,
+                                        onValueChange = {
+                                            beneficiaryName = it
+                                            nameAutoFilledFromCard = false
+                                        },
+                                        label = { Text(language.pick("صارف کا نام*", "Beneficiary Name*")) },
+                                        supportingText = if (nameAutoFilledFromCard && beneficiaryName.isNotBlank()) {
+                                            {
+                                                Text(
+                                                    text = language.pick("اسکین شدہ کارڈ سے اصلی نام خودکار شامل ہو گیا", "Real name auto-filled from scanned card"),
+                                                    color = ProfitGreen,
+                                                    style = MaterialTheme.typography.labelSmall
+                                                )
+                                            }
+                                        } else if (matchedManualBeneficiary != null && matchedManualBeneficiary.beneficiaryName.isNotBlank()) {
+                                            {
+                                                Text(
+                                                    text = language.pick(
+                                                        "پرانا ریکارڈ ملا: ${matchedManualBeneficiary.beneficiaryName} (لگانے کے لیے ٹیپ کریں)",
+                                                        "Match found: ${matchedManualBeneficiary.beneficiaryName} (tap to fill)"
+                                                    ),
+                                                    color = EmeraldPrimary,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    modifier = Modifier.clickable {
+                                                        beneficiaryName = matchedManualBeneficiary.beneficiaryName
+                                                        if (cnic.isBlank()) cnic = matchedManualBeneficiary.cnic
+                                                        nameAutoFilledFromCard = true
+                                                    }
+                                                )
+                                            }
+                                        } else null,
+                                        trailingIcon = if (nameAutoFilledFromCard && beneficiaryName.isNotBlank()) {
+                                            { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ProfitGreen) }
+                                        } else null,
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("pos_beneficiary_name_input")
+                                    )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(value = cardNumber, onValueChange = { cardNumber = it }, label = { Text(language.pick("کارڈ نمبر / BOP", "Card #")) }, singleLine = true, modifier = Modifier.weight(1f))
+                                        OutlinedTextField(
+                                            value = cardNumber,
+                                            onValueChange = { cardNumber = it },
+                                            label = { Text(language.pick("کارڈ نمبر / BOP", "Card #")) },
+                                            trailingIcon = if (scannedViaNfc && cardNumber.isNotBlank()) {
+                                                { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ProfitGreen, modifier = Modifier.size(18.dp)) }
+                                            } else null,
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("pos_card_number_input")
+                                        )
                                         OutlinedTextField(value = cnic, onValueChange = { cnic = it }, label = { Text(language.pick("شناختی کارڈ", "CNIC")) }, singleLine = true, modifier = Modifier.weight(1f))
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

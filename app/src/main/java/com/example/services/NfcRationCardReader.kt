@@ -38,6 +38,8 @@ data class ScannedNfcCard(
     val ndefText: String = "",
     val suggestedCardNumber: String = "",
     val maskedPan: String = "",
+    val cardholderName: String = "",
+    val cnic: String = "",
     val scannedAtMs: Long = System.currentTimeMillis()
 )
 
@@ -186,20 +188,28 @@ object NfcRationCardReader {
             ndefText = readNdefTextFromTag(tag)
         }
 
-        // Read actual 16-digit EMV Card Number (PAN) from BOP / PayPak / Visa / MC chip
+        // Read actual 16-digit EMV Card Number (PAN) and Cardholder Name (Tag 5F20/9F0B) from BOP / PayPak / Visa / MC chip
         var maskedPan = ""
+        var emvCardholderName = ""
         if (techList.any { it.equals("IsoDep", ignoreCase = true) }) {
-            val rawPan = readEmvCardPan(tag)
-            if (rawPan.isNotBlank()) {
-                maskedPan = maskCardPan(rawPan)
+            val emvDetails = readEmvCardDetails(tag)
+            if (emvDetails.pan.isNotBlank()) {
+                maskedPan = maskCardPan(emvDetails.pan)
             }
+            emvCardholderName = emvDetails.cardholderName
         }
+
+        val ndefMeta = extractMetadataFromText(ndefText)
         if (maskedPan.isBlank() && ndefText.count { it.isDigit() } >= 12) {
             maskedPan = maskCardPan(ndefText)
         }
 
+        val resolvedName = emvCardholderName.ifBlank { ndefMeta.holderName }
+        val resolvedCnic = ndefMeta.cnic
+
         val suggestedCardNo = when {
             maskedPan.isNotBlank() -> maskedPan
+            ndefMeta.cardNumber.isNotBlank() -> ndefMeta.cardNumber
             ndefText.isNotBlank() -> ndefText.take(60)
             else -> "BOP-$compactUid"
         }
@@ -211,6 +221,8 @@ object NfcRationCardReader {
             ndefText = ndefText,
             suggestedCardNumber = suggestedCardNo,
             maskedPan = maskedPan,
+            cardholderName = resolvedName,
+            cnic = resolvedCnic,
             scannedAtMs = System.currentTimeMillis()
         )
     }
@@ -250,14 +262,25 @@ object NfcRationCardReader {
         }
     }
 
+    private data class EmvCardDetails(
+        val pan: String = "",
+        val cardholderName: String = ""
+    )
+
+    private data class TextCardMetadata(
+        val holderName: String = "",
+        val cnic: String = "",
+        val cardNumber: String = ""
+    )
+
     /**
-     * Safely reads the EMV Application PAN (Tag 5A) or Track 2 Equivalent (Tag 57)
+     * Safely reads the EMV Application PAN (Tag 5A / 57) AND Cardholder Name (Tag 5F20 / 9F0B)
      * from contactless smart cards (Bank of Punjab / PayPak / UnionPay / Visa / MC).
      */
-    private fun readEmvCardPan(tag: Tag): String {
-        val isoDep = IsoDep.get(tag) ?: return ""
+    private fun readEmvCardDetails(tag: Tag): EmvCardDetails {
+        val isoDep = IsoDep.get(tag) ?: return EmvCardDetails()
         return try {
-            isoDep.timeout = 1500
+            isoDep.timeout = 1800
             isoDep.connect()
 
             val candidateAids = mutableListOf<ByteArray>()
@@ -278,53 +301,141 @@ object NfcRationCardReader {
                 }
             }
 
-            // 3. Select each AID and read AFL / SFI records for Tag 5A (PAN) or Tag 57 (Track 2)
+            var foundPan = ""
+            var foundName = ""
+
+            // 3. Select each AID and read AFL + SFI records for Tag 5A/57 (PAN) and Tag 5F20/9F0B (Cardholder Name)
             for (aid in candidateAids) {
                 val selectCmd = byteArrayOf(0x00, 0xA4.toByte(), 0x04, 0x00, aid.size.toByte()) +
                     aid + byteArrayOf(0x00)
                 val selectResp = transceiveSafe(isoDep, selectCmd)
                 if (!isSuccessSw(selectResp)) continue
 
-                findPanInResponse(selectResp)?.let { pan ->
-                    isoDep.close()
-                    return pan
+                if (foundPan.isBlank()) foundPan = findPanInResponse(selectResp).orEmpty()
+                if (foundName.isBlank()) foundName = findCardholderNameInResponse(selectResp).orEmpty()
+                if (foundPan.isNotBlank() && foundName.isNotBlank()) break
+
+                // Build GPO command (honoring PDOL Tag 9F38 if requested, with empty PDOL fallback)
+                val gpoCmd = buildGpoCommand(selectResp)
+                var gpoResp = transceiveSafe(isoDep, gpoCmd)
+                if (!isSuccessSw(gpoResp) && !gpoCmd.contentEquals(hexToBytes("80A8000002830000"))) {
+                    gpoResp = transceiveSafe(isoDep, hexToBytes("80A8000002830000"))
                 }
 
-                // Initiate Application Processing (GPO) with empty PDOL
-                val gpoCmd = hexToBytes("80A8000002830000")
-                val gpoResp = transceiveSafe(isoDep, gpoCmd)
+                val aflTargets = mutableListOf<Pair<Int, Int>>()
                 if (isSuccessSw(gpoResp)) {
-                    findPanInResponse(gpoResp)?.let { pan ->
-                        isoDep.close()
-                        return pan
+                    if (foundPan.isBlank()) foundPan = findPanInResponse(gpoResp).orEmpty()
+                    if (foundName.isBlank()) foundName = findCardholderNameInResponse(gpoResp).orEmpty()
+                    aflTargets.addAll(parseAflTargets(gpoResp))
+                }
+
+                // Read AFL records first (exact SFI & record numbers reported by the card)
+                for ((sfi, rec) in aflTargets) {
+                    if (foundPan.isNotBlank() && foundName.isNotBlank()) break
+                    val p2 = ((sfi shl 3) or 0x04).toByte()
+                    val readCmd = byteArrayOf(0x00, 0xB2.toByte(), rec.toByte(), p2, 0x00)
+                    val recResp = transceiveSafe(isoDep, readCmd)
+                    if (isSuccessSw(recResp)) {
+                        if (foundPan.isBlank()) foundPan = findPanInResponse(recResp).orEmpty()
+                        if (foundName.isBlank()) foundName = findCardholderNameInResponse(recResp).orEmpty()
                     }
                 }
 
-                // Read standard EMV records (SFI 1..4, Records 1..5)
-                for (sfi in 1..4) {
-                    val p2 = ((sfi shl 3) or 0x04).toByte()
-                    for (rec in 1..5) {
-                        val readCmd = byteArrayOf(0x00, 0xB2.toByte(), rec.toByte(), p2, 0x00)
-                        val recResp = transceiveSafe(isoDep, readCmd)
-                        if (isSuccessSw(recResp)) {
-                            findPanInResponse(recResp)?.let { pan ->
-                                isoDep.close()
-                                return pan
+                // Fallback: Read standard EMV records (SFI 1..5, Records 1..6) if still missing PAN or Name
+                if (foundPan.isBlank() || foundName.isBlank()) {
+                    outer@ for (sfi in 1..5) {
+                        val p2 = ((sfi shl 3) or 0x04).toByte()
+                        for (rec in 1..6) {
+                            if (aflTargets.any { it.first == sfi && it.second == rec }) continue
+                            val readCmd = byteArrayOf(0x00, 0xB2.toByte(), rec.toByte(), p2, 0x00)
+                            val recResp = transceiveSafe(isoDep, readCmd)
+                            if (isSuccessSw(recResp)) {
+                                if (foundPan.isBlank()) foundPan = findPanInResponse(recResp).orEmpty()
+                                if (foundName.isBlank()) foundName = findCardholderNameInResponse(recResp).orEmpty()
+                                if (foundPan.isNotBlank() && foundName.isNotBlank()) break@outer
                             }
                         }
                     }
                 }
+
+                if (foundPan.isNotBlank() && foundName.isNotBlank()) break
             }
 
             isoDep.close()
-            ""
+            EmvCardDetails(pan = foundPan, cardholderName = foundName)
         } catch (_: Exception) {
             try {
                 isoDep.close()
             } catch (_: Exception) {
             }
-            ""
+            EmvCardDetails()
         }
+    }
+
+    private fun buildGpoCommand(selectResp: ByteArray): ByteArray {
+        val defaultGpo = hexToBytes("80A8000002830000")
+        if (selectResp.size <= 2) return defaultGpo
+        val payload = selectResp.copyOfRange(0, selectResp.size - 2)
+        val pdolBytes = extractAllTlvValues(payload, 0x9F38).firstOrNull() ?: return defaultGpo
+        if (pdolBytes.isEmpty()) return defaultGpo
+
+        var totalPdolDataLen = 0
+        var idx = 0
+        while (idx < pdolBytes.size) {
+            val first = pdolBytes[idx].toInt() and 0xFF
+            idx++
+            if ((first and 0x1F) == 0x1F && idx < pdolBytes.size) {
+                idx++
+            }
+            if (idx >= pdolBytes.size) break
+            val reqLen = pdolBytes[idx].toInt() and 0xFF
+            idx++
+            if (reqLen in 1..64) totalPdolDataLen += reqLen
+        }
+        if (totalPdolDataLen <= 0 || totalPdolDataLen > 128) return defaultGpo
+
+        val pdolData = ByteArray(totalPdolDataLen)
+        val lc = 2 + totalPdolDataLen
+        return byteArrayOf(
+            0x80.toByte(),
+            0xA8.toByte(),
+            0x00,
+            0x00,
+            lc.toByte(),
+            0x83.toByte(),
+            totalPdolDataLen.toByte()
+        ) + pdolData + byteArrayOf(0x00)
+    }
+
+    private fun parseAflTargets(gpoResp: ByteArray): List<Pair<Int, Int>> {
+        if (gpoResp.size <= 2) return emptyList()
+        val payload = gpoResp.copyOfRange(0, gpoResp.size - 2)
+        val aflList = mutableListOf<ByteArray>()
+        aflList.addAll(extractAllTlvValues(payload, 0x94))
+        // Format 1 GPO response (Tag 0x80): 2-byte AIP followed by AFL bytes
+        if (aflList.isEmpty()) {
+            extractAllTlvValues(payload, 0x80).firstOrNull()?.let { f1 ->
+                if (f1.size >= 6) {
+                    aflList.add(f1.copyOfRange(2, f1.size))
+                }
+            }
+        }
+        val targets = mutableListOf<Pair<Int, Int>>()
+        for (afl in aflList) {
+            var i = 0
+            while (i + 3 < afl.size) {
+                val sfi = (afl[i].toInt() and 0xFF) ushr 3
+                val firstRec = afl[i + 1].toInt() and 0xFF
+                val lastRec = afl[i + 2].toInt() and 0xFF
+                if (sfi in 1..30 && firstRec >= 1 && lastRec >= firstRec && lastRec <= 20) {
+                    for (rec in firstRec..lastRec) {
+                        targets.add(sfi to rec)
+                    }
+                }
+                i += 4
+            }
+        }
+        return targets
     }
 
     private fun transceiveSafe(isoDep: IsoDep, command: ByteArray): ByteArray {
@@ -360,6 +471,118 @@ object NfcRationCardReader {
         }
 
         return null
+    }
+
+    private fun findCardholderNameInResponse(resp: ByteArray): String? {
+        if (resp.size <= 2) return null
+        val payload = resp.copyOfRange(0, resp.size - 2)
+
+        val extended = extractAllTlvValues(payload, 0x9F0B).firstOrNull()
+            ?.let(::formatEmvCardholderName)
+        if (!extended.isNullOrBlank()) return extended
+
+        val primary = extractAllTlvValues(payload, 0x5F20).firstOrNull()
+            ?.let(::formatEmvCardholderName)
+        if (!primary.isNullOrBlank()) return primary
+
+        return null
+    }
+
+    internal fun formatEmvCardholderName(rawBytes: ByteArray): String {
+        val raw = String(rawBytes, Charsets.UTF_8)
+            .replace(Regex("[^\\p{L} .'-/]"), " ")
+            .trim()
+        return normalizeExtractedHolderName(raw)
+    }
+
+    internal fun normalizeExtractedHolderName(rawInput: String): String {
+        val cleaned = rawInput
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trim('/', '-', '.', ',')
+        if (cleaned.isBlank()) return ""
+
+        val upperCheck = cleaned.uppercase(java.util.Locale.US)
+        val ignoredPlaceholders = setOf(
+            "CARDHOLDER", "CARD HOLDER", "VALUED CUSTOMER", "PREFERRED CUSTOMER",
+            "CUSTOMER", "RASHAN", "RATION CARD", "BOP", "PAYPAK", "VISA", "MASTERCARD", "N/A", "NONE"
+        )
+        if (upperCheck in ignoredPlaceholders) return ""
+
+        val reordered = if (cleaned.contains("/")) {
+            val parts = cleaned.split("/").map { it.trim() }.filter { it.isNotBlank() }
+            when (parts.size) {
+                0 -> ""
+                1 -> parts[0]
+                2 -> "${parts[1]} ${parts[0]}"
+                else -> parts.joinToString(" ")
+            }
+        } else {
+            cleaned
+        }
+
+        val lettersCount = reordered.count { it.isLetter() }
+        if (lettersCount < 2) return ""
+
+        // Convert ALL-CAPS ASCII chip names into clean Title Case while preserving Urdu script untouched
+        val hasAsciiLetters = reordered.any { it in 'A'..'Z' || it in 'a'..'z' }
+        val isAllUpperAscii = hasAsciiLetters && reordered.none { it in 'a'..'z' }
+        return if (isAllUpperAscii) {
+            reordered.split(" ")
+                .filter { it.isNotBlank() }
+                .joinToString(" ") { word ->
+                    word.lowercase(java.util.Locale.US).replaceFirstChar { ch ->
+                        if (ch.isLowerCase()) ch.titlecase(java.util.Locale.US) else ch.toString()
+                    }
+                }
+        } else {
+            reordered
+        }
+    }
+
+    private fun extractMetadataFromText(text: String): TextCardMetadata {
+        if (text.isBlank()) return TextCardMetadata()
+
+        val cnicRegex = Regex("\\b\\d{5}-?\\d{7}-?\\d\\b")
+        val cnic = cnicRegex.find(text)?.value.orEmpty()
+
+        val textWithoutCnic = if (cnic.isNotBlank()) text.replace(cnic, " ") else text
+        val rawPan = Regex("(?:\\d[ -]?){12,19}")
+            .findAll(textWithoutCnic)
+            .map { it.value.filter { ch -> ch.isDigit() } }
+            .firstOrNull { it.length in 12..19 }
+            .orEmpty()
+        val masked = if (rawPan.length >= 12) maskCardPan(rawPan) else ""
+
+        // 1. JSON format: {"name": "...", "beneficiaryName": "..."}
+        val jsonName = Regex("\"(?:name|beneficiaryName|holderName|fullName|cardHolder|customerName)\"\\s*:\\s*\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+            .find(text)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        if (jsonName.isNotBlank()) {
+            val formatted = normalizeExtractedHolderName(jsonName)
+            if (formatted.isNotBlank()) return TextCardMetadata(formatted, cnic, masked)
+        }
+
+        // 2. Key-Value / vCard format: NAME: ..., Holder: ..., FN: ..., نام: ...
+        val kvName = Regex("(?:^|[|\\n;,&])\\s*(?:name|beneficiary|holder|full_?name|cardholder|fn|نام)\\s*[:=]\\s*([^|\\n;&]+)", RegexOption.IGNORE_CASE)
+            .find(text)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        if (kvName.isNotBlank()) {
+            val formatted = normalizeExtractedHolderName(kvName)
+            if (formatted.isNotBlank()) return TextCardMetadata(formatted, cnic, masked)
+        }
+
+        // 3. Delimited lines/segments (e.g., "MUHAMMAD ASIF | 34201-1234567-1 | 6221...")
+        val segments = text.split('\n', '|', ';', ',').map { it.trim() }
+        for (seg in segments) {
+            if (seg.isBlank()) continue
+            if (seg.contains("http", ignoreCase = true) || seg.startsWith("PK", ignoreCase = true)) continue
+            if (seg.count { it.isDigit() } > 2) continue
+            val candidate = normalizeExtractedHolderName(seg)
+            if (candidate.length >= 3) {
+                return TextCardMetadata(candidate, cnic, masked)
+            }
+        }
+
+        return TextCardMetadata("", cnic, masked)
     }
 
     private fun extractAllTlvValues(data: ByteArray, targetTag: Int): List<ByteArray> {

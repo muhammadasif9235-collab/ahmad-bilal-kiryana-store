@@ -902,6 +902,7 @@ private fun MainShopShell(
     var selectedNearbyShop by remember { mutableStateOf<NearMeShopsEntry?>(null) }
     var showBarcodeScanner by remember { mutableStateOf(false) }
     var showQrPaymentModal by remember { mutableStateOf(false) }
+    var qrModalInitialTab by remember { mutableStateOf(0) }
     var showLowStockReportDialog by remember { mutableStateOf(false) }
     var showInstallSignUpSheet by remember { mutableStateOf(false) }
     var editingOrder by remember { mutableStateOf<Order?>(null) }
@@ -1065,7 +1066,10 @@ private fun MainShopShell(
                             )
                         }
                         IconButton(
-                            onClick = { showQrPaymentModal = true },
+                            onClick = {
+                                qrModalInitialTab = 0
+                                showQrPaymentModal = true
+                            },
                             modifier = Modifier.testTag("topbar_qr_payment_button")
                         ) {
                             Icon(
@@ -1308,6 +1312,11 @@ private fun MainShopShell(
                                 },
                                 onOpenReceipt = { viewModel.openRationCardReceipt(it) },
                                 onOpenCharityFund = { currentDestination = ShopDestination.RATION_FUND },
+                                customers = customers,
+                                onOpenCardScanner = {
+                                    qrModalInitialTab = 1
+                                    showQrPaymentModal = true
+                                },
                                 lowStockProducts = lowStockProducts,
                                 onOpenLowStockReport = { showLowStockReportDialog = true }
                             )
@@ -1661,6 +1670,7 @@ private fun MainShopShell(
         QrScanAndPaymentDialog(
             language = language,
             settings = settings,
+            initialTab = qrModalInitialTab,
             onRecordPaymentReceived = { amountPkr, refNote ->
                 viewModel.saveDailyCashEntry(
                     existingId = null,
@@ -1682,12 +1692,29 @@ private fun MainShopShell(
                 viewModel.addProductByBarcode(barcode)
             },
             onScannedCardNumber = { scannedCode ->
+                val parsed = com.example.services.RaastEmvQrHelper.parseScannedCode(scannedCode)
                 viewModel.onNfcCardScanned(
                     ScannedNfcCard(
-                        uidHex = scannedCode.take(24),
+                        uidHex = (parsed.accountOrIban.ifBlank { scannedCode }).take(24),
                         techSummary = "QR / Camera Scan",
                         ndefText = scannedCode,
-                        suggestedCardNumber = scannedCode
+                        suggestedCardNumber = parsed.accountOrIban.ifBlank { scannedCode },
+                        cardholderName = parsed.holderName,
+                        cnic = parsed.cnic
+                    )
+                )
+                currentDestination = ShopDestination.RATION_CARD
+            },
+            onScannedCardResult = { parsed ->
+                val cardNo = parsed.accountOrIban.ifBlank { parsed.rawValue }
+                viewModel.onNfcCardScanned(
+                    ScannedNfcCard(
+                        uidHex = cardNo.take(24),
+                        techSummary = "QR / Camera Scan",
+                        ndefText = parsed.rawValue,
+                        suggestedCardNumber = cardNo,
+                        cardholderName = parsed.holderName,
+                        cnic = parsed.cnic
                     )
                 )
                 currentDestination = ShopDestination.RATION_CARD

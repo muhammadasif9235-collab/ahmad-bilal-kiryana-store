@@ -854,9 +854,10 @@ class ShopViewModel(
     // --- POS CARD (NFC & RS. 3,000 - RS. 100 FEE = RS. 2,900 NET RATION) ---
     fun onNfcCardScanned(card: ScannedNfcCard) {
         _scannedNfcCard.value = card
+        val namePart = if (card.cardholderName.isNotBlank()) " — ${card.cardholderName}" else ""
         showMessage(
-            "POS کارڈ NFC سے سکین ہو گیا! (${card.uidHex})",
-            "POS Card scanned via NFC! (${card.uidHex})"
+            "POS کارڈ اسکین ہو گیا! (${card.suggestedCardNumber.ifBlank { card.uidHex }})$namePart",
+            "POS Card scanned! (${card.suggestedCardNumber.ifBlank { card.uidHex }})$namePart"
         )
     }
 

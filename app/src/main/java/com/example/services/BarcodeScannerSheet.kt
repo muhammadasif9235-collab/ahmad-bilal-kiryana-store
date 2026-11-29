@@ -431,6 +431,7 @@ fun QrScanAndPaymentDialog(
     onRecordPaymentReceived: (amountPkr: Double, referenceNote: String) -> Unit,
     onScannedProductBarcode: (String) -> Unit,
     onScannedCardNumber: (String) -> Unit,
+    onScannedCardResult: ((ParsedScannedCode) -> Unit)? = null,
     onShowMessage: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -981,6 +982,21 @@ fun QrScanAndPaymentDialog(
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold
                                     )
+                                    if (parsed.holderName.isNotBlank()) {
+                                        Text(
+                                            text = "${language.pick("نام", "Name")}: ${parsed.holderName}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = ProfitGreen
+                                        )
+                                    }
+                                    if (parsed.cnic.isNotBlank()) {
+                                        Text(
+                                            text = "${language.pick("شناختی کارڈ", "CNIC")}: ${parsed.cnic}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     if (parsed.amount != null && parsed.amount > 0.0) {
                                         Text(
                                             text = "${language.pick("رقم", "Amount")}: ${formatPkr(parsed.amount, language)}",
@@ -1023,7 +1039,9 @@ fun QrScanAndPaymentDialog(
                                             ScannedCodeKind.RATION_OR_CNIC_CARD -> {
                                                 Button(
                                                     onClick = {
-                                                        onScannedCardNumber(parsed.accountOrIban.ifBlank { parsed.rawValue })
+                                                        val cardVal = parsed.accountOrIban.ifBlank { parsed.rawValue }
+                                                        onScannedCardResult?.invoke(parsed)
+                                                            ?: onScannedCardNumber(cardVal)
                                                         onDismiss()
                                                     },
                                                     modifier = Modifier.weight(1.3f)
@@ -1036,7 +1054,9 @@ fun QrScanAndPaymentDialog(
                                             else -> {
                                                 Button(
                                                     onClick = {
-                                                        onScannedCardNumber(parsed.accountOrIban.ifBlank { parsed.rawValue })
+                                                        val cardVal = parsed.accountOrIban.ifBlank { parsed.rawValue }
+                                                        onScannedCardResult?.invoke(parsed)
+                                                            ?: onScannedCardNumber(cardVal)
                                                         onDismiss()
                                                     },
                                                     modifier = Modifier.weight(1.3f)
