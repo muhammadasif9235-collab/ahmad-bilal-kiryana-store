@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.kiryana.abksgp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 11
-    versionName = "7.5"
+    versionCode = 12
+    versionName = "7.6"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
