@@ -82,14 +82,12 @@ class ShopViewModel(
         const val STOP_TIMEOUT_MS = 5000L
     }
 
-    // --- SETTINGS & CONNECTIVITY ---
     val settings: StateFlow<ShopSettings> = preferences.settingsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ShopSettings())
 
     val isOnline: StateFlow<Boolean> = networkMonitor.isOnlineFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), networkMonitor.isCurrentlyOnline())
 
-    // --- LOCAL-FIRST ROOM REACTIVE STREAMS (Always work offline & on standalone APKs) ---
     val productsState: StateFlow<UiState<List<Product>>> =
         repository.observeProducts().toUiState("products")
 
@@ -123,7 +121,6 @@ class ShopViewModel(
     val wholesalerEntriesState: StateFlow<UiState<List<WholesalerLedgerEntry>>> =
         repository.observeWholesalerEntries().toUiState("wholesalerEntries")
 
-    // Compute dashboard analytics off the Main Thread so frame rendering never stalls
     val analytics: StateFlow<ShopAnalytics> = combine(
         productsState,
         customersState,
@@ -154,7 +151,6 @@ class ShopViewModel(
                 initialValue = UiState.Loading
             )
 
-    // --- BILLING CART & RECEIPT STATE ---
     private val _cartItems = MutableStateFlow<List<CartItem>>(emptyList())
     val cartItems: StateFlow<List<CartItem>> = _cartItems.asStateFlow()
 
@@ -211,7 +207,6 @@ class ShopViewModel(
         _statusBanner.value = settings.value.language.pick(urdu, english)
     }
 
-    // --- LANGUAGE & SETTINGS ---
     fun toggleLanguage() {
         viewModelScope.launch {
             val next = if (settings.value.language == AppLanguage.URDU) AppLanguage.ENGLISH else AppLanguage.URDU
@@ -302,7 +297,6 @@ class ShopViewModel(
         }
     }
 
-    // --- BILLING CART OPERATIONS ---
     fun selectCustomerForBill(customer: Customer?) {
         _selectedCustomer.value = customer
         if (customer != null) {
@@ -576,7 +570,6 @@ class ShopViewModel(
         _activePaymentReceipt.value = null
     }
 
-    // --- PRODUCT & STOCK OPERATIONS ---
     fun saveProduct(
         existingId: String?,
         nameUrdu: String,
@@ -708,7 +701,6 @@ class ShopViewModel(
         }
     }
 
-    // --- CUSTOMER UDHAR KHATA OPERATIONS ---
     fun addCustomer(name: String, phone: String, address: String, openingUdhar: Double) {
         viewModelScope.launch {
             _isBusy.value = true
@@ -787,7 +779,6 @@ class ShopViewModel(
         }
     }
 
-    // --- RATION CHARITY FUND (Pending Until Shop Owner Verifies in HBL) ---
     fun recordRationDonation(
         entryType: DonationEntryType,
         personName: String,
@@ -851,7 +842,6 @@ class ShopViewModel(
         }
     }
 
-    // --- POS CARD (NFC & RS. 3,000 - RS. 100 FEE = RS. 2,900 NET RATION) ---
     fun onNfcCardScanned(card: ScannedNfcCard) {
         _scannedNfcCard.value = card
         val namePart = if (card.cardholderName.isNotBlank()) " — ${card.cardholderName}" else ""
@@ -909,6 +899,8 @@ class ShopViewModel(
         alreadyUsedThisMonth: Double,
         scannedViaNfc: Boolean,
         note: String,
+        monthsCount: Int = 1,
+        manualCashTopUpOverride: Double? = null,
         onSuccessClear: () -> Unit
     ) {
         if (cartItems.isEmpty()) {
@@ -928,7 +920,9 @@ class ShopViewModel(
                 feeDeduction = feeDeduction,
                 alreadyUsedThisMonth = alreadyUsedThisMonth,
                 scannedViaNfc = scannedViaNfc,
-                note = note
+                note = note,
+                monthsCount = monthsCount,
+                manualCashTopUpOverride = manualCashTopUpOverride
             )
             _isBusy.value = false
             result.onSuccess { bill ->
@@ -940,6 +934,48 @@ class ShopViewModel(
                 )
             }.onFailure { err ->
                 showMessage("بل محفوظ نہ ہو سکا: ${err.localizedMessage}", "Failed: ${err.localizedMessage}")
+            }
+        }
+    }
+
+    fun updateRationCardBill(
+        existingBill: RationCardBill,
+        newTotalAmount: Double,
+        newSubsidyLimit: Double,
+        newFeeDeduction: Double,
+        newBeneficiaryName: String,
+        newCardNumber: String,
+        newNote: String,
+        monthsCount: Int = 1,
+        manualCashTopUpOverride: Double? = null,
+        onUpdated: (RationCardBill) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.updateRationCardBill(
+                existingBill = existingBill,
+                newTotalAmount = newTotalAmount,
+                newSubsidyLimit = newSubsidyLimit,
+                newFeeDeduction = newFeeDeduction,
+                newBeneficiaryName = newBeneficiaryName,
+                newCardNumber = newCardNumber,
+                newNote = newNote,
+                monthsCount = monthsCount,
+                manualCashTopUpOverride = manualCashTopUpOverride
+            )
+            _isBusy.value = false
+            result.onSuccess { updatedBill ->
+                _activeRationCardReceipt.value = updatedBill
+                onUpdated(updatedBill)
+                showMessage(
+                    "راشن کارڈ بل #${updatedBill.billNumber} اپڈیٹ ہو گیا!",
+                    "Ration card bill #${updatedBill.billNumber} updated!"
+                )
+            }.onFailure { err ->
+                showMessage(
+                    "بل اپڈیٹ نہ ہو سکا: ${err.localizedMessage}",
+                    "Failed to update bill: ${err.localizedMessage}"
+                )
             }
         }
     }
@@ -960,7 +996,6 @@ class ShopViewModel(
         }
     }
 
-    // --- DAILY CASH IN / OUT LEDGER ---
     fun saveDailyCashEntry(
         existingId: String?,
         entryType: DailyCashType,
@@ -1004,7 +1039,6 @@ class ShopViewModel(
         }
     }
 
-    // --- WHOLESALERS / SUPPLIERS IN / OUT LEDGER ---
     fun saveWholesaler(
         existingId: String?,
         name: String,
@@ -1166,7 +1200,6 @@ class ShopViewModel(
         }
     }
 
-    // --- OPTIONAL GOOGLE CLOUD BACKUP & RESTORE ---
     fun backupLocalToCloud() {
         if (!repository.isCloudConnected()) {
             showMessage(
@@ -1234,7 +1267,6 @@ class ShopViewModel(
         }
     }
 
-    // --- BLUETOOTH PRINTER ---
     fun refreshPairedPrinters() {
         val result = bluetoothPrinterManager.getPairedDevices()
         result.onSuccess { list ->
@@ -1318,7 +1350,6 @@ class ShopViewModel(
         }
     }
 
-    // --- ANALYTICS COMPUTATION ---
     fun computeAnalytics(
         products: List<Product>,
         customers: List<Customer>,
