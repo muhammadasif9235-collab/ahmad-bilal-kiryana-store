@@ -99,12 +99,10 @@ class ShopRepository(
             val existing = dao.getAllProductsOnce()
             val existingIds = existing.map { it.id }.toSet()
 
-            // Remove old loose milk item if present
             if ("prod_fresh_milk" in existingIds) {
                 dao.deleteProductById("prod_fresh_milk")
             }
 
-            // Reset pre-seeded demo stock on legacy items that have no manual stock movements
             val movedProductIds = dao.getAllStockMovementsOnce().map { it.productId }.toSet()
             val legacyPreseededToZero = existing.filter { prod ->
                 prod.id.startsWith("prod_") &&
@@ -123,7 +121,6 @@ class ShopRepository(
                 dao.upsertProducts(legacyPreseededToZero)
             }
 
-            // Add all new Kiryana items (with 0 stock and 0 price) without duplicating existing ones
             val missingSeeds = GujratCatalogData.initialProducts.filter { it.docId !in existingIds }
             if (missingSeeds.isNotEmpty()) {
                 val entities = missingSeeds.map { seed ->
@@ -1338,7 +1335,9 @@ class ShopRepository(
         feeDeduction: Double = MaryamRationCatalogData.DEFAULT_SERVICE_FEE_PKR,
         alreadyUsedThisMonth: Double,
         scannedViaNfc: Boolean,
-        note: String
+        note: String,
+        monthsCount: Int = 1,
+        manualCashTopUpOverride: Double? = null
     ): Result<RationCardBill> {
         if (cartItems.isEmpty()) return Result.failure(IllegalArgumentException("Select at least one POS item"))
 
@@ -1347,18 +1346,30 @@ class ShopRepository(
         val cleanCardNo = cardNumber.trim().take(60)
         val cleanCnic = cnic.trim().take(30)
         val cleanPhone = phone.trim().take(30)
-        val cleanNote = note.trim().take(300)
+        val safeMonths = monthsCount.coerceIn(1, 12)
+        val monthSuffix = if (safeMonths > 1) "$safeMonths مہینے راشن" else ""
+        val cleanNote = listOfNotNull(
+            note.trim().takeIf { it.isNotBlank() },
+            monthSuffix.takeIf { it.isNotBlank() && !note.contains("مہین") }
+        ).joinToString(" | ").take(300)
+
         val monthKey = SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
         val billNo = "POS-" + SimpleDateFormat("MMdd-HHmmss", Locale.US).format(Date())
 
         val safeLimit = subsidyLimit.coerceIn(0.0, 1_000_000.0)
         val safeFee = feeDeduction.coerceIn(0.0, safeLimit)
-        val netLimit = (safeLimit - safeFee).coerceAtLeast(0.0)
-        val availableBeforeBill = (netLimit - alreadyUsedThisMonth).coerceAtLeast(0.0)
-        val totalAmount = cartItems.sumOf { it.lineTotal }.coerceIn(1.0, 10_000_000.0)
-        val subsidyUsed = totalAmount.coerceAtMost(availableBeforeBill)
-        val cashTopUp = (totalAmount - subsidyUsed).coerceAtLeast(0.0)
-        val remainingSubsidy = (availableBeforeBill - subsidyUsed).coerceAtLeast(0.0)
+        val perMonthNet = (safeLimit - safeFee).coerceAtLeast(0.0)
+        val effectiveNetLimit = (perMonthNet * safeMonths).coerceAtLeast(0.0)
+        val availableBeforeBill = (effectiveNetLimit - alreadyUsedThisMonth).coerceAtLeast(0.0)
+        val totalAmount = roundMoney(cartItems.sumOf { it.lineTotal }).coerceIn(1.0, 10_000_000.0)
+
+        val subsidyUsed = if (manualCashTopUpOverride != null) {
+            roundMoney((totalAmount - manualCashTopUpOverride.coerceIn(0.0, totalAmount)).coerceAtLeast(0.0))
+        } else {
+            roundMoney(totalAmount.coerceAtMost(availableBeforeBill))
+        }
+        val cashTopUp = roundMoney((totalAmount - subsidyUsed).coerceAtLeast(0.0))
+        val remainingSubsidy = roundMoney((availableBeforeBill - subsidyUsed).coerceAtLeast(0.0))
 
         val orderItems = cartItems.take(100).map {
             OrderItem(
@@ -1389,7 +1400,7 @@ class ShopRepository(
                         monthKey = monthKey,
                         subsidyLimit = safeLimit,
                         feeDeduction = safeFee,
-                        netSubsidyLimit = netLimit,
+                        netSubsidyLimit = effectiveNetLimit,
                         totalAmount = totalAmount,
                         subsidyUsed = subsidyUsed,
                         cashTopUp = cashTopUp,
@@ -1438,7 +1449,7 @@ class ShopRepository(
                     monthKey = monthKey,
                     subsidyLimit = safeLimit,
                     feeDeduction = safeFee,
-                    netSubsidyLimit = netLimit,
+                    netSubsidyLimit = effectiveNetLimit,
                     totalAmount = totalAmount,
                     subsidyUsed = subsidyUsed,
                     cashTopUp = cashTopUp,
@@ -1453,6 +1464,75 @@ class ShopRepository(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Error creating POS card bill", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateRationCardBill(
+        existingBill: RationCardBill,
+        newTotalAmount: Double,
+        newSubsidyLimit: Double,
+        newFeeDeduction: Double,
+        newBeneficiaryName: String,
+        newCardNumber: String,
+        newNote: String,
+        monthsCount: Int = 1,
+        manualCashTopUpOverride: Double? = null
+    ): Result<RationCardBill> {
+        val now = System.currentTimeMillis()
+        val cleanName = newBeneficiaryName.trim().ifBlank { existingBill.beneficiaryName }.take(100)
+        val cleanCardNo = newCardNumber.trim().ifBlank { existingBill.cardNumber }.take(60)
+        val safeMonths = monthsCount.coerceIn(1, 12)
+        val safeTotal = roundMoney(newTotalAmount.coerceIn(0.0, 50_000_000.0))
+        val safeLimit = roundMoney(newSubsidyLimit.coerceIn(0.0, 50_000_000.0))
+        val safeFee = roundMoney(newFeeDeduction.coerceIn(0.0, safeLimit))
+        val effectiveNetLimit = roundMoney(((safeLimit - safeFee).coerceAtLeast(0.0)) * safeMonths)
+
+        val subsidyUsed = if (manualCashTopUpOverride != null) {
+            roundMoney((safeTotal - manualCashTopUpOverride.coerceIn(0.0, safeTotal)).coerceAtLeast(0.0))
+        } else {
+            roundMoney(safeTotal.coerceAtMost(effectiveNetLimit))
+        }
+        val cashTopUp = roundMoney((safeTotal - subsidyUsed).coerceAtLeast(0.0))
+        val remainingSubsidy = roundMoney((effectiveNetLimit - subsidyUsed).coerceAtLeast(0.0))
+
+        val monthSuffix = if (safeMonths > 1) "$safeMonths مہینے راشن" else ""
+        val cleanNote = listOfNotNull(
+            newNote.trim().takeIf { it.isNotBlank() },
+            monthSuffix.takeIf { it.isNotBlank() && !newNote.contains("مہین") }
+        ).joinToString(" | ").take(300)
+
+        return try {
+            require(existingBill.id.isNotBlank()) { "Invalid ration bill ID" }
+            val updatedEntity = RationCardBillEntity(
+                id = existingBill.id,
+                billNumber = existingBill.billNumber,
+                cardUid = existingBill.cardUid,
+                cardNumber = cleanCardNo,
+                beneficiaryName = cleanName,
+                cnic = existingBill.cnic,
+                phone = existingBill.phone,
+                monthKey = existingBill.monthKey,
+                subsidyLimit = safeLimit,
+                feeDeduction = safeFee,
+                netSubsidyLimit = effectiveNetLimit,
+                totalAmount = safeTotal,
+                subsidyUsed = subsidyUsed,
+                cashTopUp = cashTopUp,
+                remainingSubsidy = remainingSubsidy,
+                itemsJson = OrderItemJsonSerializer.encode(existingBill.items),
+                scannedViaNfc = existingBill.scannedViaNfc,
+                note = cleanNote,
+                createdAtMs = existingBill.createdAt?.toDate()?.time ?: now
+            )
+            localDb.withTransaction {
+                dao.insertRationCardBill(updatedEntity)
+            }
+            Result.success(updatedEntity.toDomain())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Error updating POS card bill", e)
             Result.failure(e)
         }
     }
