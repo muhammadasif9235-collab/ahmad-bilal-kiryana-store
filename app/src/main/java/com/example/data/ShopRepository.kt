@@ -1537,6 +1537,125 @@ class ShopRepository(
         }
     }
 
+    suspend fun updateRationCardBill(
+        existingBill: RationCardBill,
+        updatedItems: List<RationCartItem>,
+        beneficiaryName: String,
+        cardNumber: String,
+        cnic: String,
+        phone: String,
+        subsidyLimit: Double,
+        feeDeduction: Double,
+        note: String,
+        monthsCount: Int = 1,
+        manualCashTopUpOverride: Double? = null
+    ): Result<RationCardBill> {
+        if (updatedItems.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Select at least one POS item"))
+        }
+        val now = System.currentTimeMillis()
+        val cleanName = beneficiaryName.trim().ifBlank { existingBill.beneficiaryName }.take(100)
+        val cleanCardNo = cardNumber.trim().take(60)
+        val cleanCnic = cnic.trim().take(30)
+        val cleanPhone = phone.trim().take(30)
+        val safeMonths = monthsCount.coerceIn(1, 12)
+        val safeLimit = roundMoney(subsidyLimit.coerceIn(0.0, 50_000_000.0))
+        val safeFee = roundMoney(feeDeduction.coerceIn(0.0, safeLimit))
+        val effectiveNetLimit = roundMoney(((safeLimit - safeFee).coerceAtLeast(0.0)) * safeMonths)
+        val totalAmount = roundMoney(updatedItems.sumOf { it.lineTotal }).coerceIn(1.0, 50_000_000.0)
+
+        val subsidyUsed = if (manualCashTopUpOverride != null) {
+            roundMoney((totalAmount - manualCashTopUpOverride.coerceIn(0.0, totalAmount)).coerceAtLeast(0.0))
+        } else {
+            roundMoney(totalAmount.coerceAtMost(effectiveNetLimit))
+        }
+        val cashTopUp = roundMoney((totalAmount - subsidyUsed).coerceAtLeast(0.0))
+        val remainingSubsidy = roundMoney((effectiveNetLimit - subsidyUsed).coerceAtLeast(0.0))
+
+        val monthSuffix = if (safeMonths > 1) "$safeMonths مہینے راشن" else ""
+        val cleanNote = listOfNotNull(
+            note.trim().takeIf { it.isNotBlank() },
+            monthSuffix.takeIf { it.isNotBlank() && !note.contains("مہین") }
+        ).joinToString(" | ").take(300)
+
+        val orderItems = updatedItems.take(100).map {
+            OrderItem(
+                productId = it.item.id,
+                nameUrdu = it.item.nameUrdu.take(120),
+                nameEnglish = it.item.nameEnglish.take(120),
+                unit = it.item.unit.take(30),
+                quantity = it.quantity,
+                unitPrice = it.effectivePrice,
+                costPrice = it.effectivePrice,
+                lineTotal = it.lineTotal
+            )
+        }
+
+        return try {
+            require(existingBill.id.isNotBlank()) { "Invalid ration bill ID" }
+            val updatedEntity = RationCardBillEntity(
+                id = existingBill.id,
+                billNumber = existingBill.billNumber,
+                cardUid = existingBill.cardUid,
+                cardNumber = cleanCardNo,
+                beneficiaryName = cleanName,
+                cnic = cleanCnic,
+                phone = cleanPhone,
+                monthKey = existingBill.monthKey,
+                subsidyLimit = safeLimit,
+                feeDeduction = safeFee,
+                netSubsidyLimit = effectiveNetLimit,
+                totalAmount = totalAmount,
+                subsidyUsed = subsidyUsed,
+                cashTopUp = cashTopUp,
+                remainingSubsidy = remainingSubsidy,
+                itemsJson = OrderItemJsonSerializer.encode(orderItems),
+                scannedViaNfc = existingBill.scannedViaNfc,
+                note = cleanNote,
+                createdAtMs = existingBill.createdAt?.toDate()?.time ?: now
+            )
+
+            localDb.withTransaction {
+                val allProducts = dao.getAllProductsOnce()
+                val updatedStocks = mutableMapOf<String, Double>()
+                for (oldItem in existingBill.items) {
+                    val baseUrdu = oldItem.nameUrdu.substringBefore("(").trim()
+                    val matchedProd = allProducts.firstOrNull { p ->
+                        p.nameUrdu.equals(oldItem.nameUrdu, ignoreCase = true) ||
+                            p.nameEnglish.equals(oldItem.nameEnglish, ignoreCase = true) ||
+                            (baseUrdu.length >= 2 && p.nameUrdu.contains(baseUrdu, ignoreCase = true))
+                    }
+                    if (matchedProd != null) {
+                        val current = updatedStocks[matchedProd.id] ?: matchedProd.stockQty
+                        updatedStocks[matchedProd.id] = roundWeight((current + oldItem.quantity).coerceAtLeast(0.0))
+                    }
+                }
+                for (ci in updatedItems.take(100)) {
+                    val baseUrdu = ci.item.nameUrdu.substringBefore("(").trim()
+                    val matchedProd = allProducts.firstOrNull { p ->
+                        p.nameUrdu.equals(ci.item.nameUrdu, ignoreCase = true) ||
+                            p.nameEnglish.equals(ci.item.nameEnglish, ignoreCase = true) ||
+                            (baseUrdu.length >= 2 && p.nameUrdu.contains(baseUrdu, ignoreCase = true))
+                    }
+                    if (matchedProd != null) {
+                        val current = updatedStocks[matchedProd.id] ?: matchedProd.stockQty
+                        updatedStocks[matchedProd.id] = roundWeight((current - ci.quantity).coerceAtLeast(0.0))
+                    }
+                }
+                updatedStocks.forEach { (prodId, newQty) ->
+                    dao.updateProductStock(prodId, newQty, now)
+                }
+                dao.insertRationCardBill(updatedEntity)
+            }
+            Result.success(updatedEntity.toDomain())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Error updating POS card bill items", e)
+            Result.failure(e)
+        }
+    }
+
     suspend fun deleteRationCardBill(billId: String): Result<Unit> {
         return try {
             require(billId.isNotBlank())

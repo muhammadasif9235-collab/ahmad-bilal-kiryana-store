@@ -83,12 +83,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.Customer
+import com.example.data.MaryamRationCatalogData
 import com.example.data.Product
 import com.example.data.RationCardBill
 import com.example.data.RationCardItem
 import com.example.data.RationCartItem
 import com.example.i18n.AppLanguage
+import com.example.i18n.formatPkr
+import com.example.i18n.formatQty
 import com.example.i18n.pick
+import com.example.i18n.unitLabel
 import com.example.services.NfcHardwareStatus
 import com.example.services.NfcRationCardReader
 import com.example.services.ReceiptFormatter
@@ -100,7 +104,6 @@ import com.example.ui.theme.GoldShimmer
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.SaffronSecondary
 import com.example.ui.theme.UdharCrimson
-import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -108,19 +111,19 @@ import java.util.Locale
 
 private const val QUICK_SCAN_TAG = "[QUICK_CARD_SCAN]"
 
-private enum class PosCardMode {
+enum class PosCardMode {
     MARYAM_RATION,
     GENERAL_CARD
 }
 
-private enum class RationCardTab {
+enum class RationCardTab {
     BILL,
     GRAPH,
     ITEMS,
     HISTORY
 }
 
-private data class MonthlyCardBucket(
+data class MonthlyCardBucket(
     val monthKey: String,
     val shortLabel: String,
     val fullLabel: String,
@@ -128,31 +131,6 @@ private data class MonthlyCardBucket(
 )
 
 private val QUICK_SERVICE_FEE_PRESETS = listOf(0L, 50L, 100L, 150L, 200L)
-
-private object MaryamRationCatalogData {
-    val standard3000PackQuantities: Map<String, Double> = emptyMap()
-}
-
-private fun formatPkr(amount: Double, language: AppLanguage): String {
-    val nf = NumberFormat.getNumberInstance(Locale.US).apply {
-        maximumFractionDigits = if (amount % 1.0 == 0.0) 0 else 2
-    }
-    return language.pick("Rs. ${nf.format(amount)}", "Rs. ${nf.format(amount)}")
-}
-
-private fun formatQty(qty: Double): String {
-    return if (qty % 1.0 == 0.0) qty.toLong().toString() else String.format(Locale.US, "%.2f", qty)
-}
-
-private fun unitLabel(unit: String, language: AppLanguage): String {
-    return when (unit.trim().lowercase(Locale.US)) {
-        "kg" -> language.pick("کلو", "kg")
-        "g" -> language.pick("گرام", "g")
-        "l", "ltr" -> language.pick("لیٹر", "L")
-        "pc", "pcs" -> language.pick("عدد", "pc")
-        else -> unit.ifBlank { language.pick("عدد", "unit") }
-    }
-}
 
 @Composable
 fun MaryamRationCardScreen(
