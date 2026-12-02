@@ -1,127 +1,3 @@
-package com.example.ui.screens
-
-import android.content.Intent
-import android.provider.Settings
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Contactless
-import androidx.compose.material.icons.filled.CreditCard
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Nfc
-import androidx.compose.material.icons.filled.PriceChange
-import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.VolunteerActivism
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import com.example.data.Customer
-import com.example.data.MaryamRationCatalogData
-import com.example.data.Product
-import com.example.data.RationCardBill
-import com.example.data.RationCardItem
-import com.example.data.RationCartItem
-import com.example.i18n.AppLanguage
-import com.example.i18n.formatPkr
-import com.example.i18n.formatQty
-import com.example.i18n.pick
-import com.example.i18n.unitLabel
-import com.example.services.NfcHardwareStatus
-import com.example.services.NfcRationCardReader
-import com.example.services.ReceiptFormatter
-import com.example.services.ScannedNfcCard
-import com.example.ui.components.PosLowStockWarningBanner
-import com.example.ui.theme.EmeraldPrimary
-import com.example.ui.theme.EmeraldPrimaryDark
-import com.example.ui.theme.GoldShimmer
-import com.example.ui.theme.ProfitGreen
-import com.example.ui.theme.SaffronSecondary
-import com.example.ui.theme.UdharCrimson
-import java.text.SimpleDateFormat
-import java.util.Calendar
-import java.util.Date
-import java.util.Locale
-
-private enum class PosCardMode { MARYAM_RATION, GENERAL_CARD }
-private enum class RationCardTab { BILL, ITEMS, HISTORY, GRAPH }
-
-private val QUICK_SERVICE_FEE_PRESETS = listOf(0, 50, 70, 80, 100)
-private const val QUICK_SCAN_TAG = "QUICK_NFC_LOG"
-
-private data class MonthlyCardBucket(
-    val monthKey: String,
-    val shortLabel: String,
-    val fullLabel: String,
-    val logs: List<RationCardBill>
-)
-
 @Composable
 fun MaryamRationCardScreen(
     language: AppLanguage,
@@ -310,7 +186,6 @@ fun MaryamRationCardScreen(
     val cartTotal = cartItems.sumOf { it.lineTotal }
     val subsidyDeducted = cartTotal.coerceAtMost(availableAllowance)
     val extraCashNeeded = (cartTotal - subsidyDeducted).coerceAtLeast(0.0)
-    val remainingAfterBill = (availableAllowance - subsidyDeducted).coerceAtLeast(0.0)
 
     val filteredItems = remember(rationItems, searchQuery) {
         val q = searchQuery.trim().lowercase()
@@ -915,7 +790,6 @@ fun MaryamRationCardScreen(
                                         OutlinedTextField(value = cnic, onValueChange = { cnic = it }, label = { Text(language.pick("شناختی کارڈ", "CNIC")) }, singleLine = true, modifier = Modifier.weight(1f))
                                     }
 
-                                    // 1, 2, or 3 Months Ration Selector for single-card multi-month claims
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1138,9 +1012,7 @@ fun MaryamRationCardScreen(
                                     val f = editFeeStr.toDoubleOrNull() ?: 100.0
                                     val netMulti = ((q - f).coerceAtLeast(0.0)) * m
                                     val curTot = editTotalStr.toDoubleOrNull() ?: 0.0
-                                    if (curTot <= netMulti) {
-                                        editCashTopUpStr = "0"
-                                    }
+                                    editCashTopUpStr = (curTot - netMulti).coerceAtLeast(0.0).toLong().toString()
                                 },
                                 label = { Text(language.pick("$m مہینہ", "$m Mo"), style = MaterialTheme.typography.labelSmall) }
                             )
@@ -1148,7 +1020,15 @@ fun MaryamRationCardScreen(
                     }
                     OutlinedTextField(
                         value = editTotalStr,
-                        onValueChange = { editTotalStr = it.filter { c -> c.isDigit() || c == '.' } },
+                        onValueChange = { raw ->
+                            val clean = raw.filter { c -> c.isDigit() || c == '.' }
+                            editTotalStr = clean
+                            val newTot = clean.toDoubleOrNull() ?: 0.0
+                            val q = editQuotaStr.toDoubleOrNull() ?: 3000.0
+                            val f = editFeeStr.toDoubleOrNull() ?: 100.0
+                            val netAllowance = ((q - f).coerceAtLeast(0.0)) * editMonths
+                            editCashTopUpStr = (newTot - netAllowance).coerceAtLeast(0.0).toLong().toString()
+                        },
                         label = { Text(language.pick("کل بل رقم (2 یا 3 مہینے کے مطابق)", "Total Bill Amount")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
@@ -1192,23 +1072,23 @@ fun MaryamRationCardScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val newTot = editTotalStr.toDoubleOrNull() ?: billBeingEdited.totalAmount
-                        val newQ = editQuotaStr.toDoubleOrNull() ?: billBeingEdited.subsidyLimit
-                        val newF = editFeeStr.toDoubleOrNull() ?: billBeingEdited.feeDeduction
+                        val targetBill = billBeingEdited
+                        val newTot = editTotalStr.toDoubleOrNull() ?: targetBill.totalAmount
+                        val newQ = editQuotaStr.toDoubleOrNull() ?: targetBill.subsidyLimit
+                        val newF = editFeeStr.toDoubleOrNull() ?: targetBill.feeDeduction
                         val cashOverride = editCashTopUpStr.toDoubleOrNull()
+                        editingBill = null
                         onUpdateRationBill(
-                            billBeingEdited,
+                            targetBill,
                             newTot,
                             newQ,
                             newF,
-                            editName,
+                            editName.ifBlank { targetBill.beneficiaryName },
                             editCardNo,
                             editNote,
                             editMonths,
                             cashOverride
-                        ) {
-                            editingBill = null
-                        }
+                        ) { }
                     }
                 ) {
                     Text(language.pick("اپڈیٹ محفوظ کریں", "Save Changes"))
