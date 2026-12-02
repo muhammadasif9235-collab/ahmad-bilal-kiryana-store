@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Nfc
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Print
@@ -59,6 +60,7 @@ fun RationCardReceiptDialog(
     language: AppLanguage,
     settings: ShopSettings,
     onBluetoothPrint: () -> Unit,
+    onEditBill: ((RationCardBill) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -105,11 +107,25 @@ fun RationCardReceiptDialog(
                             color = MaterialTheme.colorScheme.primary
                         )
                     }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("close_ration_receipt_button")
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = language.pick("بند کریں", "Close"))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (onEditBill != null) {
+                            IconButton(
+                                onClick = { onEditBill(bill) },
+                                modifier = Modifier.testTag("edit_ration_receipt_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = language.pick("بل ایڈٹ کریں", "Edit Bill"),
+                                    tint = SaffronSecondary
+                                )
+                            }
+                        }
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.testTag("close_ration_receipt_button")
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = language.pick("بند کریں", "Close"))
+                        }
                     }
                 }
 

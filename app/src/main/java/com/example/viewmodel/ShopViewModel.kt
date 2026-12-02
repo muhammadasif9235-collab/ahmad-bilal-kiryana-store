@@ -988,9 +988,57 @@ class ShopViewModel(
         _activeRationCardReceipt.value = null
     }
 
+    fun updateRationCardBill(
+        existingBill: RationCardBill,
+        updatedItems: List<RationCartItem>,
+        beneficiaryName: String,
+        cardNumber: String,
+        cnic: String,
+        phone: String,
+        subsidyLimit: Double,
+        feeDeduction: Double,
+        note: String,
+        onUpdated: (RationCardBill) -> Unit = {}
+    ) {
+        if (updatedItems.isEmpty()) {
+            showMessage("بل میں کم از کم ایک POS آئٹم شامل کریں", "Add at least one POS item")
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.updateRationCardBill(
+                existingBill = existingBill,
+                updatedItems = updatedItems,
+                beneficiaryName = beneficiaryName,
+                cardNumber = cardNumber,
+                cnic = cnic,
+                phone = phone,
+                subsidyLimit = subsidyLimit,
+                feeDeduction = feeDeduction,
+                note = note
+            )
+            _isBusy.value = false
+            result.onSuccess { updated ->
+                if (_activeRationCardReceipt.value?.id == updated.id) {
+                    _activeRationCardReceipt.value = updated
+                }
+                onUpdated(updated)
+                showMessage(
+                    "POS بل #${updated.billNumber} اپڈیٹ ہو گیا",
+                    "POS Bill #${updated.billNumber} updated"
+                )
+            }.onFailure { err ->
+                showMessage("اپڈیٹ ناکام: ${err.localizedMessage}", "Update failed: ${err.localizedMessage}")
+            }
+        }
+    }
+
     fun deleteRationCardBill(billId: String) {
         viewModelScope.launch {
             repository.deleteRationCardBill(billId).onSuccess {
+                if (_activeRationCardReceipt.value?.id == billId) {
+                    _activeRationCardReceipt.value = null
+                }
                 showMessage("POS کارڈ ریکارڈ ڈیلیٹ ہو گیا", "POS card bill deleted")
             }
         }
