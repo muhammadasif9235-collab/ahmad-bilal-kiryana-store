@@ -1294,7 +1294,7 @@ private fun MainShopShell(
                                     viewModel.saveRationCardItem(id, ur, en, unit, price, order)
                                 },
                                 onDeleteRationItem = { viewModel.deleteRationCardItem(it) },
-                                onCheckoutRationBill = { items, uid, cardNo, name, cnic, phone, limit, fee, used, viaNfc, note, onClear ->
+                                onCheckoutRationBill = { items, uid, cardNo, name, cnic, phone, limit, fee, used, viaNfc, note, monthsCount, manualCashTopUpOverride, onClear ->
                                     viewModel.checkoutRationCardBill(
                                         cartItems = items,
                                         cardUid = uid,
@@ -1307,6 +1307,8 @@ private fun MainShopShell(
                                         alreadyUsedThisMonth = used,
                                         scannedViaNfc = viaNfc,
                                         note = note,
+                                        monthsCount = monthsCount,
+                                        manualCashTopUpOverride = manualCashTopUpOverride,
                                         onSuccessClear = onClear
                                     )
                                 },
