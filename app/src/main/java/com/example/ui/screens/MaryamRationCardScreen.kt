@@ -40,7 +40,6 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.ShoppingBag
 import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -52,7 +51,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -65,6 +63,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -105,7 +104,6 @@ import com.example.ui.theme.GoldShimmer
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.SaffronSecondary
 import com.example.ui.theme.UdharCrimson
-import com.example.ui.theme.WarningAmber
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -146,8 +144,22 @@ fun MaryamRationCardScreen(
         alreadyUsedThisMonth: Double,
         scannedViaNfc: Boolean,
         note: String,
+        monthsCount: Int,
+        manualCashTopUpOverride: Double?,
         onSuccessClear: () -> Unit
     ) -> Unit,
+    onUpdateRationBill: (
+        existingBill: RationCardBill,
+        newTotalAmount: Double,
+        newSubsidyLimit: Double,
+        newFeeDeduction: Double,
+        newBeneficiaryName: String,
+        newCardNumber: String,
+        newNote: String,
+        monthsCount: Int,
+        manualCashTopUpOverride: Double?,
+        onUpdated: (RationCardBill) -> Unit
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
     onOpenReceipt: (RationCardBill) -> Unit,
     onOpenCharityFund: () -> Unit,
     customers: List<Customer> = emptyList(),
@@ -164,7 +176,6 @@ fun MaryamRationCardScreen(
     var posMode by remember { mutableStateOf(PosCardMode.MARYAM_RATION) }
     var activeTab by remember { mutableStateOf(RationCardTab.BILL) }
 
-    // Beneficiary & Ration Card Form State
     var cardUid by remember { mutableStateOf("") }
     var cardNumber by remember { mutableStateOf("") }
     var beneficiaryName by remember { mutableStateOf("") }
@@ -172,23 +183,21 @@ fun MaryamRationCardScreen(
     var phone by remember { mutableStateOf("") }
     var subsidyLimitStr by remember { mutableStateOf("3000") }
     var feeDeductionStr by remember { mutableStateOf("100") }
+    var selectedMonths by remember { mutableIntStateOf(1) }
     var note by remember { mutableStateOf("") }
     var scannedViaNfc by remember { mutableStateOf(false) }
 
-    // Quick NFC Monthly Log State (separate from custom 100/60 fee, uses 2.32% Govt Fee)
     var quickLogName by remember { mutableStateOf("") }
     var quickLogCardNo by remember { mutableStateOf("") }
     var quickLogAmountStr by remember { mutableStateOf("3000") }
     var govtFeePercentStr by remember { mutableStateOf("2.32") }
     var selectedGraphMonthKey by remember { mutableStateOf(currentMonthKey) }
 
-    // General Card Payment State
     var generalCustomerName by remember { mutableStateOf("") }
     var generalCardDigits by remember { mutableStateOf("") }
     var generalAmountStr by remember { mutableStateOf("") }
     var generalReferenceNote by remember { mutableStateOf("") }
 
-    // POS Bill Cart State
     var cartItems by remember { mutableStateOf<List<RationCartItem>>(emptyList()) }
     var searchQuery by remember { mutableStateOf("") }
     var catalogSearchQuery by remember { mutableStateOf("") }
@@ -197,6 +206,7 @@ fun MaryamRationCardScreen(
     var editingItem by remember { mutableStateOf<RationCardItem?>(null) }
     var showAddItemDialog by remember { mutableStateOf(false) }
     var editingCartPriceItem by remember { mutableStateOf<RationCartItem?>(null) }
+    var editingBill by remember { mutableStateOf<RationCardBill?>(null) }
     var showProgramInfoDialog by remember { mutableStateOf(false) }
     var nameAutoFilledFromCard by remember { mutableStateOf(false) }
 
@@ -250,7 +260,8 @@ fun MaryamRationCardScreen(
             phone = prevBill.phone
         }
     }
-        val alreadyUsedThisMonth = remember(cardUid, cnic, cardNumber, rationBills, currentMonthKey) {
+
+    val alreadyUsedThisMonth = remember(cardUid, cnic, cardNumber, rationBills, currentMonthKey) {
         val keyUid = cardUid.trim()
         val keyCnic = cnic.trim()
         val keyCard = cardNumber.trim()
@@ -274,7 +285,6 @@ fun MaryamRationCardScreen(
         }
     }
 
-    // Build 12-Month Graph Buckets (All Ration Card Entries in that month)
     val monthlyBuckets = remember(rationBills, language) {
         val keyFmt = SimpleDateFormat("yyyy-MM", Locale.US)
         val shortFmt = SimpleDateFormat("MMM", Locale.US)
@@ -294,7 +304,8 @@ fun MaryamRationCardScreen(
 
     val subsidyLimit = (subsidyLimitStr.toDoubleOrNull() ?: 0.0).coerceIn(0.0, 1_000_000.0)
     val feeDeduction = (feeDeductionStr.toDoubleOrNull() ?: 0.0).coerceIn(0.0, subsidyLimit)
-    val netRationValue = (subsidyLimit - feeDeduction).coerceAtLeast(0.0)
+    val perMonthNetRation = (subsidyLimit - feeDeduction).coerceAtLeast(0.0)
+    val netRationValue = (perMonthNetRation * selectedMonths).coerceAtLeast(0.0)
     val availableAllowance = (netRationValue - alreadyUsedThisMonth).coerceAtLeast(0.0)
     val cartTotal = cartItems.sumOf { it.lineTotal }
     val subsidyDeducted = cartTotal.coerceAtMost(availableAllowance)
@@ -362,7 +373,6 @@ fun MaryamRationCardScreen(
                 }
             }
 
-            // 1. TWO DISTINCT POS MODE BOXES (Maryam Nawaz Ration Card vs General Card Payment Scanner)
             item {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val isRationSelected = posMode == PosCardMode.MARYAM_RATION
@@ -408,7 +418,8 @@ fun MaryamRationCardScreen(
                     }
                 }
             }
-                        if (posMode == PosCardMode.GENERAL_CARD) {
+
+            if (posMode == PosCardMode.GENERAL_CARD) {
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -454,7 +465,8 @@ fun MaryamRationCardScreen(
                                             cardUid, generalCardDigits.ifBlank { "CARD-POS" },
                                             generalCustomerName.ifBlank { language.pick("کارڈ کسٹمر", "Card Customer") },
                                             "", "", 0.0, 0.0, 0.0, scannedViaNfc,
-                                            generalReferenceNote.ifBlank { "General Card POS Payment" }
+                                            generalReferenceNote.ifBlank { "General Card POS Payment" },
+                                            1, null
                                         ) {
                                             generalAmountStr = ""; generalCardDigits = ""; generalCustomerName = ""; generalReferenceNote = ""
                                             cardUid = ""; scannedViaNfc = false; onClearScannedNfc()
@@ -474,7 +486,6 @@ fun MaryamRationCardScreen(
                     }
                 }
             } else {
-                // MARYAM NAWAZ RATION CARD HEADER + 4 TABS (INCLUDING MONTHLY GRAPH)
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -490,8 +501,8 @@ fun MaryamRationCardScreen(
                                     Text(language.pick("مریم نواز راشن کارڈ POS", "Maryam Nawaz Ration Card POS"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = Color.White)
                                     Text(
                                         text = language.pick(
-                                            "کوٹہ ${subsidyLimit.toLong()} - فیس ${feeDeduction.toLong()} = خالص ${netRationValue.toLong()} روپے",
-                                            "Quota Rs. ${subsidyLimit.toLong()} - Fee Rs. ${feeDeduction.toLong()} = Net Rs.${netRationValue.toLong()}"
+                                            "$selectedMonths مہینہ • کوٹہ ${subsidyLimit.toLong()} - فیس ${feeDeduction.toLong()} = خالص ${netRationValue.toLong()} روپے",
+                                            "$selectedMonths Mo • Quota ${subsidyLimit.toLong()} - Fee ${feeDeduction.toLong()} = Net Rs.${netRationValue.toLong()}"
                                         ),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = GoldShimmer
@@ -529,7 +540,6 @@ fun MaryamRationCardScreen(
 
                 when (activeTab) {
                     RationCardTab.GRAPH -> {
-                        // QUICK NFC CARD SAVE BOX + MONTHLY BAR GRAPH + 2.32% GOVT FEE CALCULATOR
                         item {
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
@@ -602,7 +612,8 @@ fun MaryamRationCardScreen(
                                                     quickLogCardNo.ifBlank { cardUid.ifBlank { "NFC-CARD" } },
                                                     quickLogName.trim(),
                                                     "", "", amt, 0.0, 0.0, scannedViaNfc,
-                                                    "$QUICK_SCAN_TAG | Monthly Card Entry"
+                                                    "$QUICK_SCAN_TAG | Monthly Card Entry",
+                                                    1, null
                                                 ) {
                                                     quickLogName = ""
                                                     quickLogCardNo = ""
@@ -624,7 +635,8 @@ fun MaryamRationCardScreen(
                                 }
                             }
                         }
-                                                item {
+
+                        item {
                             val activeBucket = monthlyBuckets.firstOrNull { it.monthKey == selectedGraphMonthKey } ?: monthlyBuckets.last()
                             val totalCardsCount = activeBucket.logs.size
                             val totalGrossAmount = activeBucket.logs.sumOf { it.totalAmount }
@@ -647,7 +659,6 @@ fun MaryamRationCardScreen(
                                         color = EmeraldPrimary
                                     )
 
-                                    // 12-Month Interactive Bar Chart (Jan - Dec)
                                     Row(
                                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -693,7 +704,6 @@ fun MaryamRationCardScreen(
 
                                     HorizontalDivider()
 
-                                    // 4 Summary Boxes for Selected Month (Cards Count, Total Amount, 2.32% Fee Cut, Net Remaining)
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Surface(color = EmeraldPrimary.copy(alpha = 0.12f), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
                                             Column(modifier = Modifier.padding(10.dp)) {
@@ -845,6 +855,7 @@ fun MaryamRationCardScreen(
                                 }
                             }
                         }
+
                         item {
                             Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -903,8 +914,34 @@ fun MaryamRationCardScreen(
                                         )
                                         OutlinedTextField(value = cnic, onValueChange = { cnic = it }, label = { Text(language.pick("شناختی کارڈ", "CNIC")) }, singleLine = true, modifier = Modifier.weight(1f))
                                     }
+
+                                    // 1, 2, or 3 Months Ration Selector for single-card multi-month claims
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = language.pick("راشن مہینے:", "Ration Months:"),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        listOf(1, 2, 3).forEach { m ->
+                                            FilterChip(
+                                                selected = selectedMonths == m,
+                                                onClick = { selectedMonths = m },
+                                                label = {
+                                                    Text(
+                                                        text = language.pick("$m مہینہ", "$m Mo"),
+                                                        style = MaterialTheme.typography.labelSmall
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    }
+
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(value = subsidyLimitStr, onValueChange = { subsidyLimitStr = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text(language.pick("کل کوٹہ", "Quota")) }, singleLine = true, modifier = Modifier.weight(1f))
+                                        OutlinedTextField(value = subsidyLimitStr, onValueChange = { subsidyLimitStr = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text(language.pick("ماہانہ کوٹہ", "Monthly Quota")) }, singleLine = true, modifier = Modifier.weight(1f))
                                         OutlinedTextField(value = feeDeductionStr, onValueChange = { feeDeductionStr = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text(language.pick("سروس فیس", "Fee")) }, singleLine = true, modifier = Modifier.weight(1f))
                                     }
                                     Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -913,7 +950,7 @@ fun MaryamRationCardScreen(
                                         }
                                     }
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(language.pick("خالص راشن ویلیو:", "Net Ration Value:"), fontWeight = FontWeight.Bold)
+                                        Text(language.pick("کل کارڈ راشن لمٹ ($selectedMonths مہینہ):", "Total Card Limit ($selectedMonths mo):"), fontWeight = FontWeight.Bold)
                                         Text(formatPkr(netRationValue, language), fontWeight = FontWeight.ExtraBold, color = ProfitGreen)
                                     }
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -923,6 +960,7 @@ fun MaryamRationCardScreen(
                                 }
                             }
                         }
+
                         if (cartItems.isNotEmpty()) {
                             item {
                                 Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
@@ -942,10 +980,28 @@ fun MaryamRationCardScreen(
                                             }
                                             HorizontalDivider()
                                         }
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(language.pick("بل کل رقم:", "Bill Total:"), fontWeight = FontWeight.Bold)
+                                            Text(formatPkr(cartTotal, language), fontWeight = FontWeight.ExtraBold, color = EmeraldPrimary)
+                                        }
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(language.pick("کارڈ سے کٹوتی:", "From Card:"), style = MaterialTheme.typography.labelMedium)
+                                            Text(formatPkr(subsidyDeducted, language), fontWeight = FontWeight.Bold, color = ProfitGreen)
+                                        }
+                                        if (extraCashNeeded > 0.0) {
+                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(language.pick("اضافی رقم:", "Extra Top-Up:"), style = MaterialTheme.typography.labelMedium)
+                                                Text(formatPkr(extraCashNeeded, language), fontWeight = FontWeight.Bold, color = SaffronSecondary)
+                                            }
+                                        }
                                         Button(
                                             onClick = {
-                                                onCheckoutRationBill(cartItems, cardUid, cardNumber, beneficiaryName, cnic, phone, subsidyLimit, feeDeduction, alreadyUsedThisMonth, scannedViaNfc, note) {
-                                                    cartItems = emptyList(); beneficiaryName = ""; cnic = ""; phone = ""; cardNumber = ""; cardUid = ""; note = ""; scannedViaNfc = false; onClearScannedNfc()
+                                                onCheckoutRationBill(
+                                                    cartItems, cardUid, cardNumber, beneficiaryName, cnic, phone,
+                                                    subsidyLimit, feeDeduction, alreadyUsedThisMonth, scannedViaNfc,
+                                                    note, selectedMonths, null
+                                                ) {
+                                                    cartItems = emptyList(); beneficiaryName = ""; cnic = ""; phone = ""; cardNumber = ""; cardUid = ""; note = ""; scannedViaNfc = false; selectedMonths = 1; onClearScannedNfc()
                                                 }
                                             },
                                             enabled = !isBusy, shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary), modifier = Modifier.fillMaxWidth().height(48.dp)
@@ -954,10 +1010,12 @@ fun MaryamRationCardScreen(
                                 }
                             }
                         }
+
                         item {
                             OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }, placeholder = { Text(language.pick("راشن تلاش کریں...", "Search ration items...")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         }
-          items(filteredItems, key = { it.id }) { item ->
+
+                        items(filteredItems, key = { it.id }) { item ->
                             val inCartQty = cartItems.firstOrNull { it.item.id == item.id }?.quantity ?: 0.0
                             Card(modifier = Modifier.fillMaxWidth().clickable { addOrIncrementCart(item, 1.0) }, shape = RoundedCornerShape(14.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -997,12 +1055,27 @@ fun MaryamRationCardScreen(
                         item { OutlinedTextField(value = historySearch, onValueChange = { historySearch = it }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }, placeholder = { Text(language.pick("تلاش کریں...", "Search history...")) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
                         items(filteredHistory, key = { it.id }) { bill ->
                             Card(modifier = Modifier.fillMaxWidth().clickable { onOpenReceipt(bill) }, shape = RoundedCornerShape(14.dp)) {
-                                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(bill.beneficiaryName, fontWeight = FontWeight.Bold)
-                                        Text("${bill.billNumber} • ${ReceiptFormatter.formatDateTime(bill.createdAt?.toDate()?.time ?: System.currentTimeMillis())}", style = MaterialTheme.typography.labelSmall)
+                                        Text(
+                                            text = "${bill.billNumber} • ${ReceiptFormatter.formatDateTime(bill.createdAt?.toDate()?.time ?: System.currentTimeMillis())}",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                        if (bill.note.isNotBlank()) {
+                                            Text(bill.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
-                                    Text(formatPkr(bill.totalAmount, language), fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(formatPkr(bill.totalAmount, language), fontWeight = FontWeight.Bold, color = EmeraldPrimary)
+                                        IconButton(onClick = { editingBill = bill }) {
+                                            Icon(
+                                                imageVector = Icons.Default.Edit,
+                                                contentDescription = language.pick("بل ایڈٹ کریں", "Edit Bill"),
+                                                tint = SaffronSecondary
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1010,6 +1083,143 @@ fun MaryamRationCardScreen(
                 }
             }
         }
+    }
+
+    val billBeingEdited = editingBill
+    if (billBeingEdited != null) {
+        var editName by remember(billBeingEdited) { mutableStateOf(billBeingEdited.beneficiaryName) }
+        var editCardNo by remember(billBeingEdited) { mutableStateOf(billBeingEdited.cardNumber) }
+        var editTotalStr by remember(billBeingEdited) { mutableStateOf(billBeingEdited.totalAmount.toLong().toString()) }
+        var editQuotaStr by remember(billBeingEdited) { mutableStateOf(billBeingEdited.subsidyLimit.toLong().toString()) }
+        var editFeeStr by remember(billBeingEdited) { mutableStateOf(billBeingEdited.feeDeduction.toLong().toString()) }
+        var editMonths by remember(billBeingEdited) {
+            val detectedMonths = when {
+                billBeingEdited.note.contains("3 مہین") -> 3
+                billBeingEdited.note.contains("2 مہین") -> 2
+                billBeingEdited.totalAmount > 4500.0 -> ((billBeingEdited.totalAmount / 2900.0).toInt()).coerceIn(1, 6)
+                else -> 1
+            }
+            mutableIntStateOf(detectedMonths)
+        }
+        var editCashTopUpStr by remember(billBeingEdited) { mutableStateOf(billBeingEdited.cashTopUp.toLong().toString()) }
+        var editNote by remember(billBeingEdited) { mutableStateOf(billBeingEdited.note) }
+
+        AlertDialog(
+            onDismissRequest = { editingBill = null },
+            title = { Text(language.pick("راشن کارڈ بل ایڈٹ کریں", "Edit Ration Card Bill")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it },
+                        label = { Text(language.pick("صارف کا نام", "Beneficiary Name")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editCardNo,
+                        onValueChange = { editCardNo = it },
+                        label = { Text(language.pick("کارڈ نمبر", "Card Number")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(language.pick("مہینے:", "Months:"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        listOf(1, 2, 3).forEach { m ->
+                            FilterChip(
+                                selected = editMonths == m,
+                                onClick = {
+                                    editMonths = m
+                                    val q = editQuotaStr.toDoubleOrNull() ?: 3000.0
+                                    val f = editFeeStr.toDoubleOrNull() ?: 100.0
+                                    val netMulti = ((q - f).coerceAtLeast(0.0)) * m
+                                    val curTot = editTotalStr.toDoubleOrNull() ?: 0.0
+                                    if (curTot <= netMulti) {
+                                        editCashTopUpStr = "0"
+                                    }
+                                },
+                                label = { Text(language.pick("$m مہینہ", "$m Mo"), style = MaterialTheme.typography.labelSmall) }
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = editTotalStr,
+                        onValueChange = { editTotalStr = it.filter { c -> c.isDigit() || c == '.' } },
+                        label = { Text(language.pick("کل بل رقم (2 یا 3 مہینے کے مطابق)", "Total Bill Amount")) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = editQuotaStr,
+                            onValueChange = { editQuotaStr = it.filter { c -> c.isDigit() || c == '.' } },
+                            label = { Text(language.pick("ماہانہ کوٹہ", "Quota")) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedTextField(
+                            value = editFeeStr,
+                            onValueChange = { editFeeStr = it.filter { c -> c.isDigit() || c == '.' } },
+                            label = { Text(language.pick("فیس", "Fee")) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    OutlinedTextField(
+                        value = editCashTopUpStr,
+                        onValueChange = { editCashTopUpStr = it.filter { c -> c.isDigit() || c == '.' } },
+                        label = { Text(language.pick("اضافی نقد رقم (اگر کارڈ پر ہے تو 0 لکھیں)", "Cash Top-Up (0 if all on card)")) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editNote,
+                        onValueChange = { editNote = it },
+                        label = { Text(language.pick("نوٹ / تفصیل", "Note")) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val newTot = editTotalStr.toDoubleOrNull() ?: billBeingEdited.totalAmount
+                        val newQ = editQuotaStr.toDoubleOrNull() ?: billBeingEdited.subsidyLimit
+                        val newF = editFeeStr.toDoubleOrNull() ?: billBeingEdited.feeDeduction
+                        val cashOverride = editCashTopUpStr.toDoubleOrNull()
+                        onUpdateRationBill(
+                            billBeingEdited,
+                            newTot,
+                            newQ,
+                            newF,
+                            editName,
+                            editCardNo,
+                            editNote,
+                            editMonths,
+                            cashOverride
+                        ) {
+                            editingBill = null
+                        }
+                    }
+                ) {
+                    Text(language.pick("اپڈیٹ محفوظ کریں", "Save Changes"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingBill = null }) {
+                    Text(language.pick("منسوخ", "Cancel"))
+                }
+            }
+        )
     }
 
     if (showAddItemDialog || editingItem != null) {
@@ -1061,7 +1271,7 @@ fun MaryamRationCardScreen(
         AlertDialog(
             onDismissRequest = { showProgramInfoDialog = false },
             title = { Text(language.pick("POS کارڈ معلومات", "POS Card Info")) },
-            text = { Text(language.pick("ماہانہ گراف میں 2.32% سرکاری فیس کے ساتھ کارڈز کا حساب الگ محفوظ ہوتا ہے، جبکہ پرانی سروس فیس برقرار ہے۔ ہیلپ لائن: 1105", "Monthly card graph tracks 2.32% govt fee separately without altering custom service fee. Helpline: 1105")) },
+            text = { Text(language.pick("ایک کارڈ پر 1، 2 یا 3 مہینے کا راشن منتخب کیا جا سکتا ہے اور ریکارڈ میں ہر بل کو ایڈٹ کر کے رقم یا نقد/کارڈ کی تقسیم بدلی جا سکتی ہے۔ ہیلپ لائن: 1105", "Select 1, 2, or 3 ration months on a single card and edit any saved bill from History to adjust total amount or cash top-up. Helpline: 1105")) },
             confirmButton = { Button(onClick = { showProgramInfoDialog = false }) { Text(language.pick("ٹھیک ہے", "OK")) } }
         )
     }
