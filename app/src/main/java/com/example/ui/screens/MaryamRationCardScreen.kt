@@ -1114,6 +1114,7 @@ fun MaryamRationCardScreen(
             }
         }
     }
+
     val billBeingEdited = editingBill
     if (billBeingEdited != null) {
         var editName by remember(billBeingEdited) { mutableStateOf(billBeingEdited.beneficiaryName) }
