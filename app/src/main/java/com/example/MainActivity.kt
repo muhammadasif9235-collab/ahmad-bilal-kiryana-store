@@ -1312,6 +1312,20 @@ private fun MainShopShell(
                                         onSuccessClear = onClear
                                     )
                                 },
+                                onUpdateRationBill = { existingBill, newTotalAmount, newSubsidyLimit, newFeeDeduction, newBeneficiaryName, newCardNumber, newNote, monthsCount, manualCashTopUpOverride, onUpdated ->
+                                    viewModel.updateRationCardBill(
+                                        existingBill = existingBill,
+                                        newTotalAmount = newTotalAmount,
+                                        newSubsidyLimit = newSubsidyLimit,
+                                        newFeeDeduction = newFeeDeduction,
+                                        newBeneficiaryName = newBeneficiaryName,
+                                        newCardNumber = newCardNumber,
+                                        newNote = newNote,
+                                        monthsCount = monthsCount,
+                                        manualCashTopUpOverride = manualCashTopUpOverride,
+                                        onUpdated = onUpdated
+                                    )
+                                },
                                 onOpenReceipt = { viewModel.openRationCardReceipt(it) },
                                 onOpenCharityFund = { currentDestination = ShopDestination.RATION_FUND },
                                 customers = customers,
