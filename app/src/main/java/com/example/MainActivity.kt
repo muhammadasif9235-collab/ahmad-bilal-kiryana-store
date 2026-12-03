@@ -110,9 +110,12 @@ import com.example.ui.components.AutoReceiptDialog
 import com.example.ui.components.BillEditorDialog
 import com.example.ui.components.LiveMarketRateTicker
 import com.example.ui.components.LowStockReportDialog
+import com.example.ui.components.PageSectionTheme
+import com.example.ui.components.PageThemedBackdrop
 import com.example.ui.components.PaymentReceiptDialog
 import com.example.ui.components.RationBillEditorDialog
 import com.example.ui.components.RationCardReceiptDialog
+import com.example.ui.components.pagePaletteFor
 import com.example.ui.screens.BillingScreen
 import com.example.ui.screens.BusinessSetupScreen
 import com.example.ui.screens.CustomerOrderScreen
@@ -481,6 +484,24 @@ fun KiryanaShopApp(
                     }
 
                     var showMoreMenu by remember { mutableStateOf(false) }
+                    val destinationTheme = remember(currentDestination) {
+                        when (currentDestination) {
+                            ShopDestination.HOME -> PageSectionTheme.HOME
+                            ShopDestination.BILLING -> PageSectionTheme.BILLING
+                            ShopDestination.RATION_CARD -> PageSectionTheme.RATION_CARD
+                            ShopDestination.STOCK -> PageSectionTheme.STOCK
+                            ShopDestination.KHATA -> PageSectionTheme.KHATA
+                            ShopDestination.ROZNAMCHA -> PageSectionTheme.ROZNAMCHA
+                            ShopDestination.CUSTOMER_ORDER -> PageSectionTheme.CUSTOMER_ORDER
+                            ShopDestination.RATION_FUND -> PageSectionTheme.RATION_FUND
+                            ShopDestination.SETTINGS -> PageSectionTheme.SETTINGS
+                        }
+                    }
+                    val activePalette = pagePaletteFor(destinationTheme)
+                    val animatedTopBarColor by androidx.compose.animation.animateColorAsState(
+                        targetValue = activePalette.topBarColor,
+                        label = "topBarColor"
+                    )
 
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val useNavigationRail = maxWidth >= 840.dp
@@ -492,7 +513,7 @@ fun KiryanaShopApp(
                                 Column {
                                     TopAppBar(
                                         colors = TopAppBarDefaults.topAppBarColors(
-                                            containerColor = EmeraldPrimary,
+                                            containerColor = animatedTopBarColor,
                                             titleContentColor = Color.White,
                                             actionIconContentColor = Color.White
                                         ),
@@ -584,7 +605,7 @@ fun KiryanaShopApp(
                                                                 Icon(
                                                                     imageVector = dest.icon,
                                                                     contentDescription = null,
-                                                                    tint = if (currentDestination == dest) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                                                    tint = if (currentDestination == dest) activePalette.primaryAccent else MaterialTheme.colorScheme.onSurfaceVariant
                                                                 )
                                                             },
                                                             text = {
@@ -603,13 +624,13 @@ fun KiryanaShopApp(
                                             }
                                         }
                                     )
-                                    if (liveRatesEnabled) {
-                                        LiveMarketRateTicker(
-                                            language = language,
-                                            settings = settings,
-                                            products = products
-                                        )
-                                    }
+                                    LiveMarketRateTicker(
+                                        language = language,
+                                        settings = settings,
+                                        products = products,
+                                        isLiveAutoSyncOn = liveRatesEnabled,
+                                        onSyncRates = { viewModel.syncGujratMarketRates() }
+                                    )
                                     if (isBusy) {
                                         LinearProgressIndicator(
                                             modifier = Modifier
@@ -689,7 +710,8 @@ fun KiryanaShopApp(
                                     }
                                 }
 
-                                Box(
+                                PageThemedBackdrop(
+                                    theme = destinationTheme,
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()

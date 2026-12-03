@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -58,6 +60,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -78,8 +81,11 @@ import com.example.i18n.unitLabel
 import com.example.services.ReceiptFormatter
 import com.example.ui.components.QuickThresholdEditDialog
 import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.GoldShimmer
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.SaffronSecondary
+import com.example.ui.theme.StockTerracotta
+import com.example.ui.theme.StockTerracottaDark
 import com.example.ui.theme.UdharCrimson
 import com.example.ui.theme.WarningAmber
 import com.example.viewmodel.ShopAnalytics
@@ -142,34 +148,43 @@ fun StockScreen(
                 .widthIn(max = 720.dp)
                 .fillMaxSize()
         ) {
-            SingleChoiceSegmentedButtonRow(
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(14.dp),
+                shadowElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
-                SegmentedButton(
-                    selected = activeTab == 0,
-                    onClick = { activeTab = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(0, 3),
-                    modifier = Modifier.testTag("stock_catalog_tab")
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(2.dp)
                 ) {
-                    Text(language.pick("اشیاء و ریٹ", "Items"), maxLines = 1)
-                }
-                SegmentedButton(
-                    selected = activeTab == 1,
-                    onClick = { activeTab = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(1, 3),
-                    modifier = Modifier.testTag("stock_movements_tab")
-                ) {
-                    Text(language.pick("ان / آؤٹ", "In / Out"), maxLines = 1)
-                }
-                SegmentedButton(
-                    selected = activeTab == 2,
-                    onClick = { activeTab = 2 },
-                    shape = SegmentedButtonDefaults.itemShape(2, 3),
-                    modifier = Modifier.testTag("stock_profit_tab")
-                ) {
-                    Text(language.pick("منافع", "Profit"), maxLines = 1)
+                    SegmentedButton(
+                        selected = activeTab == 0,
+                        onClick = { activeTab = 0 },
+                        shape = SegmentedButtonDefaults.itemShape(0, 3),
+                        modifier = Modifier.testTag("stock_catalog_tab")
+                    ) {
+                        Text(language.pick("اشیاء و ریٹ", "Items"), maxLines = 1, fontWeight = FontWeight.Bold)
+                    }
+                    SegmentedButton(
+                        selected = activeTab == 1,
+                        onClick = { activeTab = 1 },
+                        shape = SegmentedButtonDefaults.itemShape(1, 3),
+                        modifier = Modifier.testTag("stock_movements_tab")
+                    ) {
+                        Text(language.pick("ان / آؤٹ", "In / Out"), maxLines = 1, fontWeight = FontWeight.Bold)
+                    }
+                    SegmentedButton(
+                        selected = activeTab == 2,
+                        onClick = { activeTab = 2 },
+                        shape = SegmentedButtonDefaults.itemShape(2, 3),
+                        modifier = Modifier.testTag("stock_profit_tab")
+                    ) {
+                        Text(language.pick("منافع", "Profit"), maxLines = 1, fontWeight = FontWeight.Bold)
+                    }
                 }
             }
 
@@ -197,6 +212,11 @@ fun StockScreen(
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                focusedBorderColor = StockTerracotta
+                            ),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("stock_search_input")
@@ -602,111 +622,116 @@ fun StockScreen(
                 }
 
                 2 -> {
-                    // Detailed Profit & Inventory Analytics Report
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    // Viewport-Fit Profit & Inventory Analytics Report
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        item {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(20.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary)
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp),
+                            border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.7f)),
+                            colors = CardDefaults.cardColors(containerColor = StockTerracottaDark)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.linearGradient(listOf(StockTerracottaDark, StockTerracotta))
+                                    )
+                                    .padding(16.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.padding(18.dp),
-                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
                                         text = language.pick("کل خالص منافع", "Total Net Profit"),
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = Color.White.copy(alpha = 0.85f)
+                                        color = Color.White.copy(alpha = 0.88f)
                                     )
                                     Text(
                                         text = formatPkr(analytics.totalProfitAllTime, language),
-                                        style = MaterialTheme.typography.displaySmall,
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        fontWeight = FontWeight.ExtraBold,
                                         color = Color.White
                                     )
                                     Text(
                                         text = "${language.pick("آج کا منافع", "Today's Profit")}: ${formatPkr(analytics.todayProfit, language)}",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = Color(0xFFFDE68A)
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = GoldShimmer
                                     )
                                 }
                             }
                         }
 
-                        item {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                StatMiniCard(
-                                    title = language.pick("کل فروخت", "Total Sales"),
-                                    value = formatPkr(analytics.totalSalesAllTime, language),
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                StatMiniCard(
-                                    title = language.pick("موجودہ اسٹاک مالیت", "Inventory Value"),
-                                    value = formatPkr(analytics.totalInventoryValue, language),
-                                    color = WarningAmber,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-
-                        item {
-                            Text(
-                                text = language.pick("فی آئٹم منافع کی تفصیل", "Per-Item Profit Margin Breakdown"),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            StatMiniCard(
+                                title = language.pick("کل فروخت", "Total Sales"),
+                                value = formatPkr(analytics.totalSalesAllTime, language),
+                                color = StockTerracotta,
+                                modifier = Modifier.weight(1f)
+                            )
+                            StatMiniCard(
+                                title = language.pick("موجودہ اسٹاک مالیت", "Inventory Value"),
+                                value = formatPkr(analytics.totalInventoryValue, language),
+                                color = WarningAmber,
+                                modifier = Modifier.weight(1f)
                             )
                         }
 
-                        items(products.sortedByDescending { it.profitPerUnit() }.take(15), key = { it.id }) { prod ->
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                        Text(
+                            text = language.pick("فی آئٹم منافع کی تفصیل", "Per-Item Profit Margin Breakdown"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(products.sortedByDescending { it.profitPerUnit() }.take(15), key = { it.id }) { prod ->
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = prod.nameUrdu.ifBlank { prod.nameEnglish },
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        if (prod.nameEnglish.isNotBlank()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(12.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Text(
-                                                text = prod.nameEnglish,
-                                                style = MaterialTheme.typography.labelSmall,
+                                                text = prod.nameUrdu.ifBlank { prod.nameEnglish },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "${language.pick("خرید", "Buy")}: Rs. ${prod.costPrice.toLong()} → ${language.pick("فروخت", "Sell")}: Rs. ${prod.sellingPrice.toLong()}",
+                                                style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        Text(
-                                            text = "${language.pick("خرید", "Buy")}: Rs. ${prod.costPrice.toLong()} → ${language.pick("فروخت", "Sell")}: Rs. ${prod.sellingPrice.toLong()}",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) {
-                                        Text(
-                                            text = "+${formatPkr(prod.profitPerUnit(), language)}",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = ProfitGreen,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                        )
+                                        Surface(
+                                            color = ProfitGreen.copy(alpha = 0.14f),
+                                            shape = RoundedCornerShape(10.dp)
+                                        ) {
+                                            Text(
+                                                text = "+${formatPkr(prod.profitPerUnit(), language)}",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = ProfitGreen,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -39,16 +40,20 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,10 +79,9 @@ import com.example.i18n.unitLabel
 import com.example.services.DetectedLocation
 import com.example.services.LocationHelper
 import com.example.services.ReceiptPrintHelper
-import com.example.ui.theme.EmeraldBright
-import com.example.ui.theme.EmeraldPrimary
-import com.example.ui.theme.EmeraldPrimaryDark
 import com.example.ui.theme.GoldShimmer
+import com.example.ui.theme.OrderExpressOrange
+import com.example.ui.theme.OrderOceanSky
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.UdharCrimson
 import kotlinx.coroutines.launch
@@ -95,6 +99,7 @@ fun CustomerOrderScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = Customer & GPS, 1 = Pick Items
     var customerName by remember { mutableStateOf("") }
     var customerPhone by remember { mutableStateOf("") }
     var addressText by remember { mutableStateOf("") }
@@ -121,11 +126,7 @@ fun CustomerOrderScreen(
             isDetectingGps = false
             result.onSuccess { loc ->
                 detectedLocation = loc
-                if (addressText.isBlank() || addressText.startsWith("GPS:")) {
-                    addressText = loc.addressLine
-                } else {
-                    addressText = loc.addressLine
-                }
+                addressText = loc.addressLine
                 gpsStatusMessage = language.pick(
                     "GPS لوکیشن کامیابی سے حاصل ہو گئی!",
                     "Exact GPS location detected!"
@@ -155,7 +156,6 @@ fun CustomerOrderScreen(
         }
     }
 
-    // Automatic GPS detection on opening the screen if permission is already granted
     LaunchedEffect(Unit) {
         if (LocationHelper.hasLocationPermission(context)) {
             runGpsDetection()
@@ -167,7 +167,7 @@ fun CustomerOrderScreen(
         val list = if (q.isBlank()) products else products.filter {
             it.nameUrdu.contains(q, true) || it.nameEnglish.contains(q, true)
         }
-        list.take(25)
+        list.take(30)
     }
 
     val selectedOrderItems = remember(products, selectedQuantities.toMap()) {
@@ -182,411 +182,338 @@ fun CustomerOrderScreen(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .widthIn(max = 740.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 1. Hero Header Banner
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.7f)),
-                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+            // Compact Express Ocean Banner
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.7f)),
+                shadowElevation = 3.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Brush.horizontalGradient(listOf(OrderOceanSky, Color(0xFF0369A1), ProfitGreen)))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(
-                                Brush.horizontalGradient(
-                                    listOf(EmeraldPrimaryDark, EmeraldPrimary, EmeraldBright)
-                                )
-                            )
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.LocalShipping,
-                            contentDescription = null,
-                            tint = GoldShimmer,
-                            modifier = Modifier.size(34.dp)
+                    Icon(Icons.Default.LocalShipping, contentDescription = null, tint = GoldShimmer, modifier = Modifier.size(28.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = language.pick("سامان آرڈر کریں (واٹس ایپ + GPS)", "Order Groceries (WhatsApp + GPS)"),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color.White,
+                            maxLines = 1
                         )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = language.pick(
-                                    "سامان آرڈر کریں (واٹس ایپ + آٹو GPS)",
-                                    "Order Groceries (WhatsApp + Auto-GPS)"
-                                ),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White
-                            )
-                            Text(
-                                text = language.pick(
-                                    "تصدیق شدہ واٹس ایپ نمبر $VERIFIED_ORDER_WHATSAPP_NUMBER پر لائیو Google Maps لوکیشن کے ساتھ آرڈر بھیجیں",
-                                    "Send verified order with live Google Maps GPS link to $VERIFIED_ORDER_WHATSAPP_NUMBER"
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.88f)
-                            )
-                        }
+                        Text(
+                            text = language.pick("تصدیق شدہ واٹس ایپ: $VERIFIED_ORDER_WHATSAPP_NUMBER", "Verified WhatsApp: $VERIFIED_ORDER_WHATSAPP_NUMBER"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.9f),
+                            maxLines = 1
+                        )
                     }
                 }
             }
 
-            // 2. Customer Info & Auto-GPS Location Detection Card
-            item {
+            // 2-Step Tabs so Customer Form & Item Catalog never stack into an endless scroll
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(14.dp),
+                shadowElevation = 1.dp
+            ) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(2.dp)) {
+                    SegmentedButton(
+                        selected = activeTab == 0,
+                        onClick = { activeTab = 0 },
+                        shape = SegmentedButtonDefaults.itemShape(0, 2)
+                    ) {
+                        Text(language.pick("1. کسٹمر و GPS پتہ", "1. Customer & GPS"), maxLines = 1, fontWeight = FontWeight.Bold)
+                    }
+                    SegmentedButton(
+                        selected = activeTab == 1,
+                        onClick = { activeTab = 1 },
+                        shape = SegmentedButtonDefaults.itemShape(1, 2)
+                    ) {
+                        Text(
+                            text = language.pick("2. سامان (${selectedOrderItems.size})", "2. Pick Items (${selectedOrderItems.size})"),
+                            maxLines = 1,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            if (activeTab == 0) {
+                // Single-viewport Customer & GPS Card
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, OrderOceanSky.copy(alpha = 0.35f)),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
                     Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        modifier = Modifier.fillMaxSize().padding(12.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.LocationOn, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                            Text(
-                                text = language.pick(
-                                    "کسٹمر تفصیل اور خودکار GPS لوکیشن",
-                                    "Customer Details & Auto-GPS Location"
-                                ),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedTextField(
-                                value = customerName,
-                                onValueChange = { customerName = it },
-                                label = { Text(language.pick("آپ کا نام*", "Your Name*")) },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("order_customer_name_input")
-                            )
-                            OutlinedTextField(
-                                value = customerPhone,
-                                onValueChange = { customerPhone = it },
-                                label = { Text(language.pick("فون نمبر*", "Phone Number*")) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                                singleLine = true,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("order_customer_phone_input")
-                            )
-                        }
-
-                        // Auto-Detect GPS Button
-                        FilledTonalButton(
-                            onClick = {
-                                if (LocationHelper.hasLocationPermission(context)) {
-                                    runGpsDetection()
-                                } else {
-                                    locationPermissionLauncher.launch(
-                                        arrayOf(
-                                            Manifest.permission.ACCESS_FINE_LOCATION,
-                                            Manifest.permission.ACCESS_COARSE_LOCATION
-                                        )
-                                    )
-                                }
-                            },
-                            enabled = !isDetectingGps,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("order_auto_detect_gps_button")
-                        ) {
-                            if (isDetectingGps) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp
-                                )
-                            } else {
-                                Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
-                            }
-                            Spacer(Modifier.size(8.dp))
-                            Text(
-                                text = language.pick(
-                                    "موجودہ لوکیشن حاصل کریں (Auto-Detect Location)",
-                                    "Auto-Detect Current GPS Location"
-                                ),
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        if (detectedLocation != null) {
-                            val loc = detectedLocation!!
-                            Surface(
-                                color = ProfitGreen.copy(alpha = 0.1f),
-                                shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, ProfitGreen.copy(alpha = 0.4f)),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(10.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.CheckCircle,
-                                            contentDescription = null,
-                                            tint = ProfitGreen,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = language.pick(
-                                                "GPS کوآرڈینیٹس اور Google Maps لنک تیار ہے:",
-                                                "GPS Coordinates & Google Maps Link Ready:"
-                                            ),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = ProfitGreen
-                                        )
-                                    }
-                                    Text(
-                                        text = String.format(Locale.US, "Lat: %.6f, Lng: %.6f", loc.latitude, loc.longitude),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.clickable {
-                                            runCatching {
-                                                context.startActivity(
-                                                    Intent(Intent.ACTION_VIEW, Uri.parse(loc.mapsUrl)).apply {
-                                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                    }
-                                                )
-                                            }
-                                        }
-                                    ) {
-                                        Text(
-                                            text = loc.mapsUrl,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                        Icon(
-                                            imageVector = Icons.Default.OpenInNew,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        } else if (gpsStatusMessage != null) {
-                            Text(
-                                text = gpsStatusMessage!!,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-
-                        if (gpsError != null) {
-                            Text(
-                                text = gpsError!!,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = UdharCrimson
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = addressText,
-                            onValueChange = { addressText = it },
-                            label = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Default.LocationOn, contentDescription = null, tint = OrderOceanSky, modifier = Modifier.size(18.dp))
                                 Text(
-                                    language.pick(
-                                        "مکمل ڈلیوری پتہ / گلی، محلہ (دستی ترمیم بھی ممکن ہے)",
-                                        "Full Delivery Address / Street & Area (editable)"
-                                    )
-                                )
-                            },
-                            minLines = 2,
-                            maxLines = 3,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("order_address_input")
-                        )
-
-                        OutlinedTextField(
-                            value = customOrderNote,
-                            onValueChange = { customOrderNote = it },
-                            label = {
-                                Text(
-                                    language.pick(
-                                        "سامان کی فہرست یا خصوصی ہدایت (مثلاً 10 کلو آٹا، 2 کلو چینی...)",
-                                        "Custom Grocery List / Delivery Note (optional)"
-                                    )
-                                )
-                            },
-                            minLines = 2,
-                            maxLines = 4,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("order_custom_list_input")
-                        )
-                    }
-                }
-            }
-
-            // 3. Quick Product Picker from Shop Catalog
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = language.pick(
-                            "دکان کے سامان سے منتخب کریں (${selectedOrderItems.size} آئٹمز • اندازاً ${formatPkr(estimatedTotal, language)})",
-                            "Pick Items from Catalog (${selectedOrderItems.size} items • Est. ${formatPkr(estimatedTotal, language)})"
-                        ),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    OutlinedTextField(
-                        value = productSearch,
-                        onValueChange = { productSearch = it },
-                        placeholder = { Text(language.pick("آٹا، چینی، گھی، چاول تلاش کریں...", "Search flour, sugar, ghee, rice...")) },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-
-            items(filteredProducts, key = { it.id }) { prod ->
-                val qty = selectedQuantities[prod.id] ?: 0.0
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (qty > 0.0) {
-                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        }
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = if (language == AppLanguage.URDU) prod.nameUrdu else prod.nameEnglish,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "${formatPkr(prod.sellingPrice, language)} / ${unitLabel(prod.unit, language)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (qty > 0.0) {
-                                IconButton(
-                                    onClick = {
-                                        val next = (qty - 1.0).coerceAtLeast(0.0)
-                                        if (next <= 0.0) selectedQuantities.remove(prod.id)
-                                        else selectedQuantities[prod.id] = next
-                                    }
-                                ) {
-                                    Icon(Icons.Default.Remove, contentDescription = language.pick("کم کریں", "Decrease"))
-                                }
-                                Text(
-                                    text = formatQty(qty),
+                                    text = language.pick("کسٹمر تفصیل اور خودکار GPS لوکیشن", "Customer Details & Auto-GPS Location"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
-                            IconButton(
-                                onClick = { selectedQuantities[prod.id] = qty + 1.0 }
-                            ) {
-                                Icon(
-                                    Icons.Default.Add,
-                                    contentDescription = language.pick("شامل کریں", "Add"),
-                                    tint = MaterialTheme.colorScheme.primary
+
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = customerName,
+                                    onValueChange = { customerName = it },
+                                    label = { Text(language.pick("آپ کا نام*", "Your Name*")) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f).testTag("order_customer_name_input")
                                 )
+                                OutlinedTextField(
+                                    value = customerPhone,
+                                    onValueChange = { customerPhone = it },
+                                    label = { Text(language.pick("فون نمبر*", "Phone Number*")) },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f).testTag("order_customer_phone_input")
+                                )
+                            }
+
+                            FilledTonalButton(
+                                onClick = {
+                                    if (LocationHelper.hasLocationPermission(context)) {
+                                        runGpsDetection()
+                                    } else {
+                                        locationPermissionLauncher.launch(
+                                            arrayOf(
+                                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                                Manifest.permission.ACCESS_COARSE_LOCATION
+                                            )
+                                        )
+                                    }
+                                },
+                                enabled = !isDetectingGps,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth().testTag("order_auto_detect_gps_button")
+                            ) {
+                                if (isDetectingGps) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                } else {
+                                    Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.size(6.dp))
+                                Text(
+                                    text = language.pick("موجودہ GPS لوکیشن حاصل کریں", "Auto-Detect Current GPS Location"),
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            if (detectedLocation != null) {
+                                val loc = detectedLocation!!
+                                Surface(
+                                    color = ProfitGreen.copy(alpha = 0.1f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, ProfitGreen.copy(alpha = 0.4f)),
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        runCatching {
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(loc.mapsUrl)).apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            })
+                                        }
+                                    }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ProfitGreen, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                text = String.format(Locale.US, "GPS Ready: %.4f, %.4f", loc.latitude, loc.longitude),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = ProfitGreen
+                                            )
+                                        }
+                                        Icon(Icons.Default.OpenInNew, contentDescription = null, tint = OrderOceanSky, modifier = Modifier.size(15.dp))
+                                    }
+                                }
+                            } else if (gpsStatusMessage != null) {
+                                Text(gpsStatusMessage!!, style = MaterialTheme.typography.labelSmall, color = OrderOceanSky)
+                            }
+                            if (gpsError != null) {
+                                Text(gpsError!!, style = MaterialTheme.typography.labelSmall, color = UdharCrimson)
+                            }
+
+                            OutlinedTextField(
+                                value = addressText,
+                                onValueChange = { addressText = it },
+                                label = { Text(language.pick("مکمل ڈلیوری پتہ", "Delivery Address")) },
+                                minLines = 2,
+                                maxLines = 2,
+                                modifier = Modifier.fillMaxWidth().testTag("order_address_input")
+                            )
+
+                            OutlinedTextField(
+                                value = customOrderNote,
+                                onValueChange = { customOrderNote = it },
+                                label = { Text(language.pick("سامان کی فہرست یا خصوصی ہدایت", "Custom Grocery List / Delivery Note")) },
+                                minLines = 2,
+                                maxLines = 2,
+                                modifier = Modifier.fillMaxWidth().testTag("order_custom_list_input")
+                            )
+                        }
+
+                        Button(
+                            onClick = { activeTab = 1 },
+                            colors = ButtonDefaults.buttonColors(containerColor = OrderOceanSky),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth().height(46.dp)
+                        ) {
+                            Text(language.pick("آگے بڑھیں: سامان منتخب کریں →", "Next: Select Grocery Items →"), fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            } else {
+                // Step 1: Search & Item Picker inside weight(1f)
+                OutlinedTextField(
+                    value = productSearch,
+                    onValueChange = { productSearch = it },
+                    placeholder = { Text(language.pick("آٹا، چینی، گھی، چاول تلاش کریں...", "Search flour, sugar, ghee, rice...")) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(filteredProducts, key = { it.id }) { prod ->
+                        val qty = selectedQuantities[prod.id] ?: 0.0
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            border = if (qty > 0.0) BorderStroke(1.2.dp, OrderExpressOrange) else null,
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (language == AppLanguage.URDU) prod.nameUrdu else prod.nameEnglish,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${formatPkr(prod.sellingPrice, language)} / ${unitLabel(prod.unit, language)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = OrderOceanSky
+                                    )
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    if (qty > 0.0) {
+                                        IconButton(
+                                            onClick = {
+                                                val next = (qty - 1.0).coerceAtLeast(0.0)
+                                                if (next <= 0.0) selectedQuantities.remove(prod.id)
+                                                else selectedQuantities[prod.id] = next
+                                            }
+                                        ) {
+                                            Icon(Icons.Default.Remove, contentDescription = language.pick("کم کریں", "Decrease"))
+                                        }
+                                        Text(formatQty(qty), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    }
+                                    IconButton(onClick = { selectedQuantities[prod.id] = qty + 1.0 }) {
+                                        Icon(Icons.Default.Add, contentDescription = language.pick("شامل کریں", "Add"), tint = OrderOceanSky)
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // 4. Send Verified WhatsApp Order with Clickable Google Maps Link to +923401558166
-            item {
-                HorizontalDivider()
-                Button(
-                    onClick = {
-                        if (selectedOrderItems.isEmpty() && customOrderNote.isBlank()) {
-                            onShowMessage(
-                                language.pick(
-                                    "براہِ کرم کم از کم ایک آئٹم منتخب کریں یا سامان کی فہرست لکھیں",
-                                    "Please select at least one item or write your grocery list"
-                                )
+            // Pinned Bottom Verified WhatsApp Send Bar
+            Button(
+                onClick = {
+                    if (selectedOrderItems.isEmpty() && customOrderNote.isBlank()) {
+                        onShowMessage(
+                            language.pick(
+                                "براہِ کرم کم از کم ایک آئٹم منتخب کریں یا سامان کی فہرست لکھیں",
+                                "Please select at least one item or write your grocery list"
                             )
-                            return@Button
-                        }
-                        val orderMessage = buildCustomerWhatsAppOrderMessage(
-                            language = language,
-                            settings = settings,
-                            customerName = customerName.trim(),
-                            customerPhone = customerPhone.trim(),
-                            address = addressText.trim(),
-                            detectedLocation = detectedLocation,
-                            selectedItems = selectedOrderItems,
-                            estimatedTotal = estimatedTotal,
-                            customNote = customOrderNote.trim()
                         )
-                        ReceiptPrintHelper.sendViaWhatsApp(
-                            context = context,
-                            phone = VERIFIED_ORDER_WHATSAPP_NUMBER,
-                            message = orderMessage
+                        return@Button
+                    }
+                    val orderMessage = buildCustomerWhatsAppOrderMessage(
+                        language = language,
+                        settings = settings,
+                        customerName = customerName.trim(),
+                        customerPhone = customerPhone.trim(),
+                        address = addressText.trim(),
+                        detectedLocation = detectedLocation,
+                        selectedItems = selectedOrderItems,
+                        estimatedTotal = estimatedTotal,
+                        customNote = customOrderNote.trim()
+                    )
+                    ReceiptPrintHelper.sendViaWhatsApp(
+                        context = context,
+                        phone = VERIFIED_ORDER_WHATSAPP_NUMBER,
+                        message = orderMessage
+                    )
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF16A34A),
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 14.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("order_send_whatsapp_button")
+            ) {
+                Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(8.dp))
+                Text(
+                    text = if (selectedOrderItems.isNotEmpty()) {
+                        language.pick(
+                            "واٹس ایپ آرڈر بھیجیں (${selectedOrderItems.size} آئٹمز • ${formatPkr(estimatedTotal, language)})",
+                            "Send WhatsApp Order (${selectedOrderItems.size} items • ${formatPkr(estimatedTotal, language)})"
                         )
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFF16A34A),
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(16.dp),
-                    contentPadding = PaddingValues(vertical = 15.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("order_send_whatsapp_button")
-                ) {
-                    Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        text = language.pick(
+                    } else {
+                        language.pick(
                             "واٹس ایپ پر تصدیق شدہ آرڈر بھیجیں ($VERIFIED_ORDER_WHATSAPP_NUMBER)",
                             "Send Verified WhatsApp Order ($VERIFIED_ORDER_WHATSAPP_NUMBER)"
-                        ),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                }
+                        )
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -25,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
@@ -40,7 +42,9 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.VolunteerActivism
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -48,6 +52,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -97,11 +102,12 @@ import com.example.services.NfcHardwareStatus
 import com.example.services.NfcRationCardReader
 import com.example.services.ReceiptFormatter
 import com.example.services.ScannedNfcCard
-import com.example.ui.components.PosLowStockWarningBanner
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.EmeraldPrimaryDark
 import com.example.ui.theme.GoldShimmer
 import com.example.ui.theme.ProfitGreen
+import com.example.ui.theme.RationAmberGold
+import com.example.ui.theme.RationImperialGreen
 import com.example.ui.theme.SaffronSecondary
 import com.example.ui.theme.UdharCrimson
 import java.text.SimpleDateFormat
@@ -185,6 +191,10 @@ fun MaryamRationCardScreen(
 
     var posMode by remember { mutableStateOf(PosCardMode.MARYAM_RATION) }
     var activeTab by remember { mutableStateOf(RationCardTab.BILL) }
+    // Sub-views inside BILL and GRAPH tabs keep each screen within one mobile viewport
+    var billStep by remember { mutableIntStateOf(0) } // 0 = Card & Quota, 1 = Items & Cart
+    var graphStep by remember { mutableIntStateOf(0) } // 0 = Graph & Summary, 1 = Quick Log NFC
+    var showCartModal by remember { mutableStateOf(false) }
 
     var cardUid by remember { mutableStateOf("") }
     var cardNumber by remember { mutableStateOf("") }
@@ -366,93 +376,163 @@ fun MaryamRationCardScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            modifier = Modifier.widthIn(max = 760.dp).fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+        Column(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            // Optional slim low-stock alert strip
             if (lowStockProducts.isNotEmpty()) {
-                item {
-                    PosLowStockWarningBanner(
-                        language = language,
-                        lowStockProducts = lowStockProducts,
-                        onOpenLowStockReport = onOpenLowStockReport,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, UdharCrimson.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenLowStockReport() }
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.WarningAmber, contentDescription = null, tint = UdharCrimson, modifier = Modifier.size(15.dp))
+                            Text(
+                                text = language.pick("کم اسٹاک: ${lowStockProducts.size} اشیاء", "Low Stock: ${lowStockProducts.size} items"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = UdharCrimson
+                            )
+                        }
+                        Text(
+                            text = language.pick("رپورٹ PDF", "View PDF"),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = RationImperialGreen
+                        )
+                    }
                 }
             }
 
-            item {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val isRationSelected = posMode == PosCardMode.MARYAM_RATION
-                    Card(
-                        modifier = Modifier.weight(1f).clickable { posMode = PosCardMode.MARYAM_RATION }.testTag("pos_mode_maryam_card"),
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(if (isRationSelected) 2.dp else 1.dp, if (isRationSelected) GoldShimmer else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-                        colors = CardDefaults.cardColors(containerColor = if (isRationSelected) EmeraldPrimary else MaterialTheme.colorScheme.surface)
+            // Compact Mode Selector Row
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val isRationSelected = posMode == PosCardMode.MARYAM_RATION
+                Surface(
+                    modifier = Modifier.weight(1f).clickable { posMode = PosCardMode.MARYAM_RATION }.testTag("pos_mode_maryam_card"),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.5.dp, if (isRationSelected) GoldShimmer else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                    color = if (isRationSelected) RationImperialGreen else MaterialTheme.colorScheme.surface,
+                    shadowElevation = if (isRationSelected) 4.dp else 1.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Surface(color = if (isRationSelected) SaffronSecondary else EmeraldPrimary.copy(alpha = 0.14f), shape = RoundedCornerShape(10.dp), modifier = Modifier.size(36.dp)) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.CreditCard, contentDescription = null, tint = if (isRationSelected) Color.White else EmeraldPrimary, modifier = Modifier.size(20.dp))
-                                    }
-                                }
-                                Icon(Icons.Default.Nfc, contentDescription = null, tint = if (isRationSelected) GoldShimmer else EmeraldPrimary, modifier = Modifier.size(18.dp))
-                            }
-                            Text(language.pick("مریم نواز راشن کارڈ", "Maryam Ration Card"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = if (isRationSelected) Color.White else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(language.pick("بلنگ • ماہانہ کارڈ گراف", "Billing • Monthly Graph"), style = MaterialTheme.typography.labelSmall, color = if (isRationSelected) GoldShimmer else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        Icon(Icons.Default.CreditCard, contentDescription = null, tint = if (isRationSelected) GoldShimmer else RationImperialGreen, modifier = Modifier.size(18.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = language.pick("راشن کارڈ POS", "Ration Card POS"),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isRationSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = language.pick("بلنگ • ماہانہ گراف", "Bill • Graph"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isRationSelected) GoldShimmer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
                         }
                     }
+                }
 
-                    val isGeneralSelected = posMode == PosCardMode.GENERAL_CARD
-                    Card(
-                        modifier = Modifier.weight(1f).clickable { posMode = PosCardMode.GENERAL_CARD }.testTag("pos_mode_general_card"),
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(if (isGeneralSelected) 2.dp else 1.dp, if (isGeneralSelected) SaffronSecondary else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
-                        colors = CardDefaults.cardColors(containerColor = if (isGeneralSelected) EmeraldPrimaryDark else MaterialTheme.colorScheme.surface)
+                val isGeneralSelected = posMode == PosCardMode.GENERAL_CARD
+                Surface(
+                    modifier = Modifier.weight(1f).clickable { posMode = PosCardMode.GENERAL_CARD }.testTag("pos_mode_general_card"),
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.5.dp, if (isGeneralSelected) GoldShimmer else MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
+                    color = if (isGeneralSelected) EmeraldPrimaryDark else MaterialTheme.colorScheme.surface,
+                    shadowElevation = if (isGeneralSelected) 4.dp else 1.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Surface(color = if (isGeneralSelected) GoldShimmer else SaffronSecondary.copy(alpha = 0.16f), shape = RoundedCornerShape(10.dp), modifier = Modifier.size(36.dp)) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.Contactless, contentDescription = null, tint = if (isGeneralSelected) EmeraldPrimaryDark else SaffronSecondary, modifier = Modifier.size(20.dp))
-                                    }
-                                }
-                                Icon(Icons.Default.Nfc, contentDescription = null, tint = if (isGeneralSelected) GoldShimmer else SaffronSecondary, modifier = Modifier.size(18.dp))
-                            }
-                            Text(language.pick("عام کارڈ پیمنٹ سکینر", "General Card Payment"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = if (isGeneralSelected) Color.White else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(language.pick("ڈیبٹ / بینک کارڈ وصولی", "Bank / ATM NFC Payment"), style = MaterialTheme.typography.labelSmall, color = if (isGeneralSelected) GoldShimmer else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        Icon(Icons.Default.Contactless, contentDescription = null, tint = if (isGeneralSelected) GoldShimmer else RationAmberGold, modifier = Modifier.size(18.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = language.pick("عام کارڈ پیمنٹ", "General Card POS"),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = if (isGeneralSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = language.pick("ڈیبٹ / بینک NFC", "Debit / Bank NFC"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isGeneralSelected) GoldShimmer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1
+                            )
                         }
                     }
                 }
             }
 
             if (posMode == PosCardMode.GENERAL_CARD) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.2.dp, SaffronSecondary.copy(alpha = 0.6f)),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                // Single-viewport General Card Terminal
+                Card(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.4.dp, RationAmberGold.copy(alpha = 0.7f)),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(14.dp),
+                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Box(
-                                    modifier = Modifier.size(44.dp).clip(CircleShape).background(if (scannedViaNfc && cardUid.isNotBlank()) ProfitGreen else SaffronSecondary),
-                                    contentAlignment = Alignment.Center
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Surface(
+                                color = EmeraldPrimaryDark,
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(Icons.Default.Contactless, contentDescription = null, tint = Color.White, modifier = Modifier.size(24.dp))
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(language.pick("عام بینک / ڈیبٹ کارڈ پیمنٹ", "General Bank / Debit Card Payment"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
-                                    Text(
-                                        text = if (cardUid.isNotBlank()) "NFC UID: $cardUid" else language.pick("کارڈ فون کے پیچھے ٹچ کریں یا تفصیل درج کریں", "Tap customer card on back of phone or enter details"),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (cardUid.isNotBlank()) ProfitGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Box(
+                                        modifier = Modifier.size(40.dp).clip(CircleShape).background(if (scannedViaNfc && cardUid.isNotBlank()) ProfitGreen else RationAmberGold),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Default.Contactless, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = language.pick("عام بینک / ڈیبٹ کارڈ پیمنٹ", "General Bank / Debit Card Payment"),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color.White
+                                        )
+                                        Text(
+                                            text = if (cardUid.isNotBlank()) "NFC UID: $cardUid" else language.pick("کارڈ فون کے پیچھے ٹچ کریں یا تفصیل درج کریں", "Tap card on phone back or type details"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = GoldShimmer
+                                        )
+                                    }
+                                    IconButton(onClick = onOpenCardScanner) {
+                                        Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = Color.White)
+                                    }
                                 }
                             }
+
                             OutlinedTextField(
                                 value = generalAmountStr,
                                 onValueChange = { generalAmountStr = it.filter { c -> c.isDigit() || c == '.' } },
@@ -461,76 +541,112 @@ fun MaryamRationCardScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            OutlinedTextField(value = generalCardDigits, onValueChange = { generalCardDigits = it }, label = { Text(language.pick("کارڈ نمبر / آخری 4 ہندسے", "Card Number / Last 4 Digits")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(value = generalCustomerName, onValueChange = { generalCustomerName = it }, label = { Text(language.pick("کسٹمر کا نام (اختیاری)", "Customer Name (Optional)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            OutlinedTextField(value = generalReferenceNote, onValueChange = { generalReferenceNote = it }, label = { Text(language.pick("بینک / ٹرانزیکشن تفصیل", "Bank / Transaction Reference")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                            Button(
-                                onClick = {
-                                    val amt = generalAmountStr.toDoubleOrNull() ?: 0.0
-                                    if (amt > 0.0) {
-                                        val payItem = RationCardItem("general_card_pos", "عام کارڈ پیمنٹ (${generalCardDigits.ifBlank { "NFC" }})", "Card Payment (${generalCardDigits.ifBlank { "NFC" }})", "tx", amt, 0)
-                                        onCheckoutRationBill(
-                                            listOf(RationCartItem(item = payItem, quantity = 1.0)),
-                                            cardUid, generalCardDigits.ifBlank { "CARD-POS" },
-                                            generalCustomerName.ifBlank { language.pick("کارڈ کسٹمر", "Card Customer") },
-                                            "", "", 0.0, 0.0, 0.0, scannedViaNfc,
-                                            generalReferenceNote.ifBlank { "General Card POS Payment" },
-                                            1, null
-                                        ) {
-                                            generalAmountStr = ""; generalCardDigits = ""; generalCustomerName = ""; generalReferenceNote = ""
-                                            cardUid = ""; scannedViaNfc = false; onClearScannedNfc()
-                                        }
+                            OutlinedTextField(
+                                value = generalCardDigits,
+                                onValueChange = { generalCardDigits = it },
+                                label = { Text(language.pick("کارڈ نمبر / آخری 4 ہندسے", "Card Number / Last 4 Digits")) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = generalCustomerName,
+                                onValueChange = { generalCustomerName = it },
+                                label = { Text(language.pick("کسٹمر کا نام (اختیاری)", "Customer Name (Optional)")) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = generalReferenceNote,
+                                onValueChange = { generalReferenceNote = it },
+                                label = { Text(language.pick("بینک / ٹرانزیکشن تفصیل", "Bank / Transaction Reference")) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                val amt = generalAmountStr.toDoubleOrNull() ?: 0.0
+                                if (amt > 0.0) {
+                                    val payItem = RationCardItem("general_card_pos", "عام کارڈ پیمنٹ (${generalCardDigits.ifBlank { "NFC" }})", "Card Payment (${generalCardDigits.ifBlank { "NFC" }})", "tx", amt, 0)
+                                    onCheckoutRationBill(
+                                        listOf(RationCartItem(item = payItem, quantity = 1.0)),
+                                        cardUid, generalCardDigits.ifBlank { "CARD-POS" },
+                                        generalCustomerName.ifBlank { language.pick("کارڈ کسٹمر", "Card Customer") },
+                                        "", "", 0.0, 0.0, 0.0, scannedViaNfc,
+                                        generalReferenceNote.ifBlank { "General Card POS Payment" },
+                                        1, null
+                                    ) {
+                                        generalAmountStr = ""; generalCardDigits = ""; generalCustomerName = ""; generalReferenceNote = ""
+                                        cardUid = ""; scannedViaNfc = false; onClearScannedNfc()
                                     }
-                                },
-                                enabled = !isBusy && (generalAmountStr.toDoubleOrNull() ?: 0.0) > 0.0,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                                modifier = Modifier.fillMaxWidth().height(52.dp)
-                            ) {
-                                Icon(Icons.Default.ReceiptLong, contentDescription = null)
-                                Spacer(Modifier.size(8.dp))
-                                Text(language.pick("کارڈ پیمنٹ محفوظ کریں اور رسید بنائیں", "Complete Card Payment & Print Receipt"), fontWeight = FontWeight.Bold)
-                            }
+                                }
+                            },
+                            enabled = !isBusy && (generalAmountStr.toDoubleOrNull() ?: 0.0) > 0.0,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = RationImperialGreen),
+                            modifier = Modifier.fillMaxWidth().height(52.dp)
+                        ) {
+                            Icon(Icons.Default.ReceiptLong, contentDescription = null)
+                            Spacer(Modifier.size(8.dp))
+                            Text(language.pick("کارڈ پیمنٹ محفوظ کریں اور رسید بنائیں", "Complete Card Payment & Print Receipt"), fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             } else {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.7f)),
-                        colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+                // Imperial Emerald Header Banner (Compact)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.7f)),
+                    shadowElevation = 3.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Brush.linearGradient(listOf(EmeraldPrimaryDark, RationImperialGreen, EmeraldPrimary)))
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(EmeraldPrimaryDark, EmeraldPrimary, Color(0xFF0E6E4E)))).padding(14.dp)
-                        ) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(language.pick("مریم نواز راشن کارڈ POS", "Maryam Nawaz Ration Card POS"), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                                    Text(
-                                        text = language.pick(
-                                            "$selectedMonths مہینہ • کوٹہ ${subsidyLimit.toLong()} - فیس ${feeDeduction.toLong()} = خالص ${netRationValue.toLong()} روپے",
-                                            "$selectedMonths Mo • Quota ${subsidyLimit.toLong()} - Fee ${feeDeduction.toLong()} = Net Rs.${netRationValue.toLong()}"
-                                        ),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = GoldShimmer
-                                    )
-                                }
-                                Row {
-                                    IconButton(onClick = onOpenCharityFund) { Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = GoldShimmer) }
-                                    IconButton(onClick = { showProgramInfoDialog = true }) { Icon(Icons.Default.Info, contentDescription = null, tint = GoldShimmer) }
-                                }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = language.pick("مریم نواز راشن کارڈ POS", "Maryam Nawaz Ration Card POS"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = language.pick(
+                                    "$selectedMonths مہینہ • کوٹہ ${subsidyLimit.toLong()} - فیس ${feeDeduction.toLong()} = خالص ${netRationValue.toLong()}",
+                                    "$selectedMonths Mo • Quota ${subsidyLimit.toLong()} - Fee ${feeDeduction.toLong()} = Net Rs.${netRationValue.toLong()}"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = GoldShimmer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Row {
+                            IconButton(onClick = onOpenCharityFund, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = GoldShimmer, modifier = Modifier.size(20.dp))
+                            }
+                            IconButton(onClick = { showProgramInfoDialog = true }, modifier = Modifier.size(36.dp)) {
+                                Icon(Icons.Default.Info, contentDescription = null, tint = GoldShimmer, modifier = Modifier.size(20.dp))
                             }
                         }
                     }
                 }
 
-                item {
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                // 4 Main Tabs inside Maryam Ration Card
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(2.dp)) {
                         val tabs = listOf(
                             RationCardTab.BILL to language.pick("نیا بل", "New Bill"),
-                            RationCardTab.GRAPH to language.pick("ماہانہ گراف", "Monthly Graph"),
+                            RationCardTab.GRAPH to language.pick("ماہانہ گراف", "Graph"),
                             RationCardTab.ITEMS to language.pick("اشیاء", "Items"),
                             RationCardTab.HISTORY to language.pick("ریکارڈ (${rationBills.size})", "History")
                         )
@@ -548,66 +664,450 @@ fun MaryamRationCardScreen(
                 }
 
                 when (activeTab) {
-                    RationCardTab.GRAPH -> {
-                        item {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(18.dp),
-                                border = BorderStroke(1.4.dp, EmeraldPrimary.copy(alpha = 0.55f)),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    RationCardTab.BILL -> {
+                        // Slim NFC + QR Scan Bar
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.4.dp, if (scannedViaNfc && cardUid.isNotBlank()) ProfitGreen else RationImperialGreen.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Box(
-                                            modifier = Modifier.size(38.dp).clip(CircleShape).background(if (scannedViaNfc && cardUid.isNotBlank()) ProfitGreen else EmeraldPrimary),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(Icons.Default.Nfc, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-                                        }
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(language.pick("فوری کارڈ اندراج (صرف NFC ٹچ اور نام)", "Quick Card Log (Tap NFC & Save Name)"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(32.dp).clip(CircleShape).background(if (scannedViaNfc && cardUid.isNotBlank()) ProfitGreen else RationImperialGreen),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = if (scannedViaNfc && cardUid.isNotBlank()) Icons.Default.CheckCircle else Icons.Default.Nfc,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Column {
+                                        Text(
+                                            text = if (scannedViaNfc && cardUid.isNotBlank()) {
+                                                if (nameAutoFilledFromCard && beneficiaryName.isNotBlank()) {
+                                                    language.pick("کارڈ اسکین: $beneficiaryName", "Scanned: $beneficiaryName")
+                                                } else language.pick("کارڈ اسکین ہو گیا!", "Card Scanned!")
+                                            } else language.pick("راشن کارڈ ٹچ کریں یا QR اسکین کریں", "Tap Ration Card or Scan QR"),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (cardUid.isNotBlank()) {
                                             Text(
-                                                text = if (cardUid.isNotBlank()) "NFC UID: $cardUid" else language.pick("دوسرے فون سے کارڈ کرنے کے بعد یہاں کارڈ ٹچ کریں", "Tap ration card on back of phone to auto-fill card #"),
+                                                text = "${cardNumber.ifBlank { cardUid }} • UID: $cardUid",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = if (cardUid.isNotBlank()) ProfitGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = ProfitGreen,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(onClick = onOpenCardScanner, modifier = Modifier.testTag("pos_open_card_qr_scanner")) {
+                                        Icon(Icons.Default.QrCodeScanner, contentDescription = language.pick("کارڈ QR اسکین کریں", "Scan Card QR"), tint = RationImperialGreen)
+                                    }
+                                    if (nfcStatus == NfcHardwareStatus.DISABLED) {
+                                        FilledTonalButton(
+                                            onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) } },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) { Text(language.pick("NFC آن", "Enable NFC"), style = MaterialTheme.typography.labelSmall) }
+                                    } else if (cardUid.isNotBlank()) {
+                                        TextButton(
+                                            onClick = {
+                                                cardUid = ""; cardNumber = ""; beneficiaryName = ""; cnic = ""
+                                                scannedViaNfc = false; nameAutoFilledFromCard = false; onClearScannedNfc()
+                                            }
+                                        ) { Text(language.pick("صاف", "Clear"), style = MaterialTheme.typography.labelSmall) }
+                                    }
+                                }
+                            }
+                        }
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // 2 Sub-view pills so BILL stays inside 1 mobile viewport
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = billStep == 0,
+                                onClick = { billStep = 0 },
+                                label = { Text(language.pick("1. صارف و کوٹہ", "1. Card & Quota"), fontWeight = FontWeight.Bold) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = RationImperialGreen,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = billStep == 1,
+                                onClick = { billStep = 1 },
+                                label = {
+                                    Text(
+                                        text = language.pick("2. سامان (${cartItems.size})", "2. Items & Cart (${cartItems.size})"),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = RationAmberGold,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        if (billStep == 0) {
+                            // Card & Beneficiary Step (Fits cleanly in 1 screen)
+                            Card(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                shape = RoundedCornerShape(18.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxSize().padding(12.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         OutlinedTextField(
-                                            value = quickLogCardNo,
-                                            onValueChange = { quickLogCardNo = it },
-                                            label = { Text(language.pick("کارڈ نمبر (NFC)", "Card Number")) },
+                                            value = beneficiaryName,
+                                            onValueChange = { beneficiaryName = it; nameAutoFilledFromCard = false },
+                                            label = { Text(language.pick("صارف کا نام*", "Beneficiary Name*")) },
+                                            supportingText = if (nameAutoFilledFromCard && beneficiaryName.isNotBlank()) {
+                                                { Text(language.pick("اسکین شدہ کارڈ سے نام شامل ہو گیا", "Name auto-filled from card"), color = ProfitGreen, style = MaterialTheme.typography.labelSmall) }
+                                            } else if (matchedManualBeneficiary != null && matchedManualBeneficiary.beneficiaryName.isNotBlank()) {
+                                                {
+                                                    Text(
+                                                        text = language.pick("ریکارڈ ملا: ${matchedManualBeneficiary.beneficiaryName} (ٹیپ کریں)", "Match: ${matchedManualBeneficiary.beneficiaryName} (tap)"),
+                                                        color = RationImperialGreen,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        modifier = Modifier.clickable {
+                                                            beneficiaryName = matchedManualBeneficiary.beneficiaryName
+                                                            if (cnic.isBlank()) cnic = matchedManualBeneficiary.cnic
+                                                            nameAutoFilledFromCard = true
+                                                        }
+                                                    )
+                                                }
+                                            } else null,
+                                            trailingIcon = if (nameAutoFilledFromCard && beneficiaryName.isNotBlank()) {
+                                                { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ProfitGreen) }
+                                            } else null,
                                             singleLine = true,
-                                            modifier = Modifier.weight(1f)
+                                            modifier = Modifier.fillMaxWidth().testTag("pos_beneficiary_name_input")
                                         )
-                                        OutlinedTextField(
-                                            value = quickLogName,
-                                            onValueChange = { quickLogName = it },
-                                            label = { Text(language.pick("بندے کا نام*", "Holder Name*")) },
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f)
-                                        )
+
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedTextField(
+                                                value = cardNumber,
+                                                onValueChange = { cardNumber = it },
+                                                label = { Text(language.pick("کارڈ نمبر / BOP", "Card #")) },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f).testTag("pos_card_number_input")
+                                            )
+                                            OutlinedTextField(
+                                                value = cnic,
+                                                onValueChange = { cnic = it },
+                                                label = { Text(language.pick("شناختی کارڈ", "CNIC")) },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(language.pick("راشن مہینے:", "Months:"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            listOf(1, 2, 3).forEach { m ->
+                                                FilterChip(
+                                                    selected = selectedMonths == m,
+                                                    onClick = { selectedMonths = m },
+                                                    label = { Text(language.pick("$m مہینہ", "$m Mo"), style = MaterialTheme.typography.labelSmall) }
+                                                )
+                                            }
+                                        }
+
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedTextField(
+                                                value = subsidyLimitStr,
+                                                onValueChange = { subsidyLimitStr = it.filter { c -> c.isDigit() || c == '.' } },
+                                                label = { Text(language.pick("ماہانہ کوٹہ", "Quota")) },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            OutlinedTextField(
+                                                value = feeDeductionStr,
+                                                onValueChange = { feeDeductionStr = it.filter { c -> c.isDigit() || c == '.' } },
+                                                label = { Text(language.pick("سروس فیس", "Fee")) },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+
+                                        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            QUICK_SERVICE_FEE_PRESETS.forEach { presetFee ->
+                                                FilterChip(
+                                                    selected = feeDeduction.toLong() == presetFee,
+                                                    onClick = { feeDeductionStr = presetFee.toString() },
+                                                    label = { Text("Rs.$presetFee", style = MaterialTheme.typography.labelSmall) }
+                                                )
+                                            }
+                                        }
                                     }
 
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(
-                                            value = quickLogAmountStr,
-                                            onValueChange = { quickLogAmountStr = it.filter { c -> c.isDigit() || c == '.' } },
-                                            label = { Text(language.pick("کارڈ رقم (روپے)", "Card Amount (Rs.)")) },
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f)
+                                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(language.pick("کل راشن لمٹ ($selectedMonths مہینہ):", "Net Limit ($selectedMonths mo):"), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                                            Text(formatPkr(netRationValue, language), fontWeight = FontWeight.ExtraBold, color = ProfitGreen)
+                                        }
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    loadStandard3000Pack()
+                                                    billStep = 1
+                                                },
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text(language.pick("اسٹینڈرڈ پیک لوڈ", "Standard Pack"), maxLines = 1) }
+                                            Button(
+                                                onClick = { billStep = 1 },
+                                                colors = ButtonDefaults.buttonColors(containerColor = RationImperialGreen),
+                                                modifier = Modifier.weight(1f)
+                                            ) { Text(language.pick("اشیاء منتخب کریں →", "Pick Items →"), maxLines = 1) }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            // Step 1: Search + Items LazyColumn + Pinned Checkout Bar
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                                    placeholder = { Text(language.pick("راشن تلاش کریں...", "Search ration items..."), style = MaterialTheme.typography.bodySmall) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FilledTonalButton(
+                                    onClick = { loadStandard3000Pack() },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
+                                ) {
+                                    Text(language.pick("اسٹینڈرڈ", "3000 Pack"), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            LazyColumn(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                items(filteredItems, key = { it.id }) { item ->
+                                    val inCartQty = cartItems.firstOrNull { it.item.id == item.id }?.quantity ?: 0.0
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth().clickable { addOrIncrementCart(item, 1.0) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                        border = if (inCartQty > 0) BorderStroke(1.2.dp, RationImperialGreen) else null
+                                    ) {
+                                        Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(item.nameUrdu.ifBlank { item.nameEnglish }, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text("${formatPkr(item.price, language)} / ${unitLabel(item.unit, language)}", style = MaterialTheme.typography.labelSmall, color = RationImperialGreen)
+                                            }
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                IconButton(onClick = { editingItem = item }, modifier = Modifier.size(34.dp)) {
+                                                    Icon(Icons.Default.PriceChange, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                                if (inCartQty > 0) {
+                                                    IconButton(onClick = { addOrIncrementCart(item, -1.0) }, modifier = Modifier.size(32.dp)) {
+                                                        Icon(Icons.Default.Remove, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Surface(color = RationImperialGreen, shape = RoundedCornerShape(50.dp)) {
+                                                        Text(formatQty(inCartQty), color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp))
+                                                    }
+                                                    IconButton(onClick = { addOrIncrementCart(item, 1.0) }, modifier = Modifier.size(32.dp)) {
+                                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                    }
+                                                } else {
+                                                    FilledTonalButton(onClick = { addOrIncrementCart(item, 1.0) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) {
+                                                        Text(language.pick("شامل", "Add"), style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Pinned Bottom Checkout Dock whenever cart has items
+                        if (cartItems.isNotEmpty()) {
+                            Surface(
+                                color = EmeraldPrimaryDark,
+                                contentColor = Color.White,
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.2.dp, GoldShimmer),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f).clickable { showCartModal = true }
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Icon(Icons.Default.ShoppingCart, contentDescription = null, tint = GoldShimmer, modifier = Modifier.size(16.dp))
+                                            Text(
+                                                text = "${formatPkr(cartTotal, language)} (${cartItems.size})",
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = Color.White
+                                            )
+                                        }
+                                        Text(
+                                            text = if (extraCashNeeded > 0.0) {
+                                                language.pick("کارڈ ${subsidyDeducted.toLong()} + نقد ${extraCashNeeded.toLong()} • تفصیل دیکھیں", "Card ${subsidyDeducted.toLong()} + Cash ${extraCashNeeded.toLong()} • Tap Cart")
+                                            } else {
+                                                language.pick("مکمل کارڈ سے ادائیگی • کارٹ دیکھیں", "Fully Covered by Card • Tap Cart")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = GoldShimmer,
+                                            maxLines = 1
                                         )
-                                        OutlinedTextField(
-                                            value = govtFeePercentStr,
-                                            onValueChange = { govtFeePercentStr = it.filter { c -> c.isDigit() || c == '.' } },
-                                            label = { Text(language.pick("سرکاری فیس (%)", "Govt Fee (%)")) },
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                            singleLine = true,
-                                            modifier = Modifier.weight(0.85f)
-                                        )
+                                    }
+                                    Button(
+                                        onClick = {
+                                            onCheckoutRationBill(
+                                                cartItems, cardUid, cardNumber, beneficiaryName, cnic, phone,
+                                                subsidyLimit, feeDeduction, alreadyUsedThisMonth, scannedViaNfc,
+                                                note, selectedMonths, null
+                                            ) {
+                                                cartItems = emptyList(); beneficiaryName = ""; cnic = ""; phone = ""; cardNumber = ""; cardUid = ""; note = ""; scannedViaNfc = false; selectedMonths = 1; billStep = 0; onClearScannedNfc()
+                                            }
+                                        },
+                                        enabled = !isBusy,
+                                        colors = ButtonDefaults.buttonColors(containerColor = GoldShimmer, contentColor = EmeraldPrimaryDark),
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(language.pick("بل محفوظ", "Checkout"), fontWeight = FontWeight.ExtraBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    RationCardTab.GRAPH -> {
+                        // Sub-view toggle: Graph & Summary vs Quick Card Log (fits in 1 screen)
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = graphStep == 0,
+                                onClick = { graphStep = 0 },
+                                label = { Text(language.pick("گراف و حساب", "Graph & Summary"), fontWeight = FontWeight.Bold) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = RationImperialGreen,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            FilterChip(
+                                selected = graphStep == 1,
+                                onClick = { graphStep = 1 },
+                                label = { Text(language.pick("+ فوری کارڈ اندراج", "+ Quick NFC Log"), fontWeight = FontWeight.Bold) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = RationAmberGold,
+                                    selectedLabelColor = Color.White,
+                                    containerColor = MaterialTheme.colorScheme.surface
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+
+                        if (graphStep == 1) {
+                            // Single-screen Quick Card Log
+                            Card(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                shape = RoundedCornerShape(18.dp),
+                                border = BorderStroke(1.4.dp, RationImperialGreen.copy(alpha = 0.6f)),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxSize().padding(14.dp),
+                                    verticalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Box(
+                                                modifier = Modifier.size(38.dp).clip(CircleShape).background(if (scannedViaNfc && cardUid.isNotBlank()) ProfitGreen else RationImperialGreen),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Icon(Icons.Default.Nfc, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(language.pick("فوری کارڈ اندراج (NFC ٹچ و نام)", "Quick Card Log (NFC & Name)"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                                Text(
+                                                    text = if (cardUid.isNotBlank()) "NFC UID: $cardUid" else language.pick("دوسرے فون سے کارڈ کرنے کے بعد یہاں ٹچ کریں", "Tap ration card on phone back to fill"),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (cardUid.isNotBlank()) ProfitGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedTextField(
+                                                value = quickLogCardNo,
+                                                onValueChange = { quickLogCardNo = it },
+                                                label = { Text(language.pick("کارڈ نمبر (NFC)", "Card Number")) },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            OutlinedTextField(
+                                                value = quickLogName,
+                                                onValueChange = { quickLogName = it },
+                                                label = { Text(language.pick("بندے کا نام*", "Holder Name*")) },
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                        }
+
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OutlinedTextField(
+                                                value = quickLogAmountStr,
+                                                onValueChange = { quickLogAmountStr = it.filter { c -> c.isDigit() || c == '.' } },
+                                                label = { Text(language.pick("کارڈ رقم (روپے)", "Card Amount (Rs.)")) },
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                singleLine = true,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            OutlinedTextField(
+                                                value = govtFeePercentStr,
+                                                onValueChange = { govtFeePercentStr = it.filter { c -> c.isDigit() || c == '.' } },
+                                                label = { Text(language.pick("سرکاری فیس (%)", "Govt Fee (%)")) },
+                                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                                singleLine = true,
+                                                modifier = Modifier.weight(0.85f)
+                                            )
+                                        }
                                     }
 
                                     Button(
@@ -624,18 +1124,15 @@ fun MaryamRationCardScreen(
                                                     "$QUICK_SCAN_TAG | Monthly Card Entry",
                                                     1, null
                                                 ) {
-                                                    quickLogName = ""
-                                                    quickLogCardNo = ""
-                                                    cardUid = ""
-                                                    scannedViaNfc = false
-                                                    onClearScannedNfc()
+                                                    quickLogName = ""; quickLogCardNo = ""; cardUid = ""
+                                                    scannedViaNfc = false; graphStep = 0; onClearScannedNfc()
                                                 }
                                             }
                                         },
                                         enabled = !isBusy && quickLogName.isNotBlank() && (quickLogAmountStr.toDoubleOrNull() ?: 0.0) > 0.0,
                                         shape = RoundedCornerShape(14.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                                        colors = ButtonDefaults.buttonColors(containerColor = RationImperialGreen),
+                                        modifier = Modifier.fillMaxWidth().height(50.dp)
                                     ) {
                                         Icon(Icons.Default.BarChart, contentDescription = null)
                                         Spacer(Modifier.size(6.dp))
@@ -643,9 +1140,8 @@ fun MaryamRationCardScreen(
                                     }
                                 }
                             }
-                        }
-
-                        item {
+                        } else {
+                            // Graph + KPI + Scrollable Month Log list
                             val activeBucket = monthlyBuckets.firstOrNull { it.monthKey == selectedGraphMonthKey } ?: monthlyBuckets.last()
                             val totalCardsCount = activeBucket.logs.size
                             val totalGrossAmount = activeBucket.logs.sumOf { it.totalAmount }
@@ -656,21 +1152,29 @@ fun MaryamRationCardScreen(
 
                             Card(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(20.dp),
-                                border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.6f)),
+                                shape = RoundedCornerShape(18.dp),
+                                border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.65f)),
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                             ) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    Text(
-                                        text = language.pick("ماہانہ کارڈ گراف — ${activeBucket.fullLabel} (مہینہ منتخب کریں)", "Monthly Card Graph — ${activeBucket.fullLabel} (Tap any month)"),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = EmeraldPrimary
-                                    )
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = "${activeBucket.fullLabel} ($totalCardsCount)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = RationImperialGreen
+                                        )
+                                        Text(
+                                            text = "${language.pick("فیس", "Fee")}: $feeRate%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = UdharCrimson,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
 
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.Bottom
                                     ) {
                                         monthlyBuckets.forEach { bucket ->
@@ -679,362 +1183,71 @@ fun MaryamRationCardScreen(
                                             Column(
                                                 horizontalAlignment = Alignment.CenterHorizontally,
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(10.dp))
-                                                    .background(if (isSelected) EmeraldPrimary.copy(alpha = 0.14f) else Color.Transparent)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(if (isSelected) RationImperialGreen.copy(alpha = 0.14f) else Color.Transparent)
                                                     .clickable { selectedGraphMonthKey = bucket.monthKey }
-                                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                                    .padding(horizontal = 7.dp, vertical = 4.dp)
                                             ) {
-                                                Text(
-                                                    text = "${bucket.logs.size}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (isSelected) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                                Spacer(Modifier.height(4.dp))
-                                                Canvas(modifier = Modifier.size(width = 24.dp, height = 84.dp)) {
+                                                Text("${bucket.logs.size}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = if (isSelected) RationImperialGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+                                                Canvas(modifier = Modifier.size(width = 20.dp, height = 54.dp)) {
                                                     val barH = size.height * ratio
                                                     drawRoundRect(
-                                                        color = if (isSelected) EmeraldPrimary else SaffronSecondary.copy(alpha = 0.65f),
+                                                        color = if (isSelected) RationImperialGreen else SaffronSecondary.copy(alpha = 0.7f),
                                                         topLeft = Offset(0f, size.height - barH),
                                                         size = Size(size.width, barH),
-                                                        cornerRadius = CornerRadius(8f, 8f)
+                                                        cornerRadius = CornerRadius(6f, 6f)
                                                     )
                                                 }
-                                                Spacer(Modifier.height(4.dp))
-                                                Text(
-                                                    text = bucket.shortLabel,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
-                                                    textAlign = TextAlign.Center
-                                                )
+                                                Text(bucket.shortLabel, style = MaterialTheme.typography.labelSmall, fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium)
                                             }
                                         }
                                     }
 
-                                    HorizontalDivider()
-
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Surface(color = EmeraldPrimary.copy(alpha = 0.12f), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
-                                            Column(modifier = Modifier.padding(10.dp)) {
-                                                Text(language.pick("اس مہینے کے کل کارڈ", "Total Cards Scanned"), style = MaterialTheme.typography.labelSmall)
-                                                Text("$totalCardsCount", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = EmeraldPrimary)
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Surface(color = RationImperialGreen.copy(alpha = 0.12f), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                                            Column(modifier = Modifier.padding(8.dp)) {
+                                                Text(language.pick("کل اماؤنٹ", "Gross"), style = MaterialTheme.typography.labelSmall)
+                                                Text(formatPkr(totalGrossAmount, language), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = RationImperialGreen, maxLines = 1)
                                             }
                                         }
-                                        Surface(color = SaffronSecondary.copy(alpha = 0.12f), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
-                                            Column(modifier = Modifier.padding(10.dp)) {
-                                                Text(language.pick("کل کارڈ اماؤنٹ", "Total Gross Amount"), style = MaterialTheme.typography.labelSmall)
-                                                Text(formatPkr(totalGrossAmount, language), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = SaffronSecondary)
+                                        Surface(color = UdharCrimson.copy(alpha = 0.10f), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                                            Column(modifier = Modifier.padding(8.dp)) {
+                                                Text(language.pick("فیس ($feeRate%)", "Fee Cut"), style = MaterialTheme.typography.labelSmall)
+                                                Text("-${formatPkr(govtFeeCut, language)}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = UdharCrimson, maxLines = 1)
                                             }
                                         }
-                                    }
-
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Surface(color = UdharCrimson.copy(alpha = 0.10f), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
-                                            Column(modifier = Modifier.padding(10.dp)) {
-                                                Text(language.pick("سرکاری فیس کٹوتی ($feeRate%)", "Govt Fee Cut ($feeRate%)"), style = MaterialTheme.typography.labelSmall)
-                                                Text("-${formatPkr(govtFeeCut, language)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = UdharCrimson)
-                                            }
-                                        }
-                                        Surface(color = ProfitGreen.copy(alpha = 0.14f), shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
-                                            Column(modifier = Modifier.padding(10.dp)) {
-                                                Text(language.pick("فیس کٹ کر بقایا رقم", "Net Remaining Amount"), style = MaterialTheme.typography.labelSmall)
-                                                Text(formatPkr(netRemainingAfterFee, language), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = ProfitGreen)
+                                        Surface(color = ProfitGreen.copy(alpha = 0.14f), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                                            Column(modifier = Modifier.padding(8.dp)) {
+                                                Text(language.pick("خالص بقایا", "Net"), style = MaterialTheme.typography.labelSmall)
+                                                Text(formatPkr(netRemainingAfterFee, language), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = ProfitGreen, maxLines = 1)
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        items(
-                            (monthlyBuckets.firstOrNull { it.monthKey == selectedGraphMonthKey }?.logs).orEmpty(),
-                            key = { "graph_${it.id}" }
-                        ) { entry ->
-                            Card(
-                                modifier = Modifier.fillMaxWidth().clickable { onOpenReceipt(entry) },
-                                shape = RoundedCornerShape(14.dp),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            LazyColumn(
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(entry.beneficiaryName, fontWeight = FontWeight.Bold)
-                                        Text(
-                                            text = "${entry.cardNumber.ifBlank { entry.cardUid }} • ${ReceiptFormatter.formatDateTime(entry.createdAt?.toDate()?.time ?: System.currentTimeMillis())}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Text(formatPkr(entry.totalAmount, language), fontWeight = FontWeight.ExtraBold, color = EmeraldPrimary)
-                                }
-                            }
-                        }
-                    }
-
-                    RationCardTab.BILL -> {
-                        item {
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(18.dp),
-                                border = BorderStroke(1.5.dp, if (scannedViaNfc && cardUid.isNotBlank()) ProfitGreen else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.weight(1f)
+                                items(activeBucket.logs, key = { "graph_${it.id}" }) { entry ->
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth().clickable { onOpenReceipt(entry) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(38.dp)
-                                                .clip(CircleShape)
-                                                .background(if (scannedViaNfc && cardUid.isNotBlank()) ProfitGreen else EmeraldPrimary),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = if (scannedViaNfc && cardUid.isNotBlank()) Icons.Default.CheckCircle else Icons.Default.Nfc,
-                                                contentDescription = null,
-                                                tint = Color.White
-                                            )
-                                        }
-                                        Column {
-                                            Text(
-                                                text = if (scannedViaNfc && cardUid.isNotBlank()) {
-                                                    if (nameAutoFilledFromCard && beneficiaryName.isNotBlank()) {
-                                                        language.pick("کارڈ اسکین: $beneficiaryName", "Card Scanned: $beneficiaryName")
-                                                    } else {
-                                                        language.pick("کارڈ اسکین ہو گیا!", "Card Scanned!")
-                                                    }
-                                                } else {
-                                                    language.pick("راشن کارڈ ٹچ کریں یا QR اسکین کریں", "Tap Ration Card or Scan QR")
-                                                },
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            if (cardUid.isNotBlank()) {
+                                        Row(modifier = Modifier.fillMaxWidth().padding(11.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(entry.beneficiaryName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 Text(
-                                                    text = "${cardNumber.ifBlank { cardUid }} • UID: $cardUid",
+                                                    text = "${entry.cardNumber.ifBlank { entry.cardUid }} • ${ReceiptFormatter.formatDateTime(entry.createdAt?.toDate()?.time ?: System.currentTimeMillis())}",
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    color = ProfitGreen,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1
                                                 )
                                             }
+                                            Text(formatPkr(entry.totalAmount, language), fontWeight = FontWeight.ExtraBold, color = RationImperialGreen)
                                         }
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        IconButton(
-                                            onClick = onOpenCardScanner,
-                                            modifier = Modifier.testTag("pos_open_card_qr_scanner")
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.QrCodeScanner,
-                                                contentDescription = language.pick("کارڈ QR اسکین کریں", "Scan Card QR"),
-                                                tint = EmeraldPrimary
-                                            )
-                                        }
-                                        if (nfcStatus == NfcHardwareStatus.DISABLED) {
-                                            FilledTonalButton(onClick = { runCatching { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) } }) {
-                                                Text(language.pick("NFC آن", "Enable NFC"))
-                                            }
-                                        } else if (cardUid.isNotBlank()) {
-                                            TextButton(
-                                                onClick = {
-                                                    cardUid = ""
-                                                    cardNumber = ""
-                                                    beneficiaryName = ""
-                                                    cnic = ""
-                                                    scannedViaNfc = false
-                                                    nameAutoFilledFromCard = false
-                                                    onClearScannedNfc()
-                                                }
-                                            ) {
-                                                Text(language.pick("صاف کریں", "Clear"))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        item {
-                            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f))) {
-                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = beneficiaryName,
-                                        onValueChange = {
-                                            beneficiaryName = it
-                                            nameAutoFilledFromCard = false
-                                        },
-                                        label = { Text(language.pick("صارف کا نام*", "Beneficiary Name*")) },
-                                        supportingText = if (nameAutoFilledFromCard && beneficiaryName.isNotBlank()) {
-                                            {
-                                                Text(
-                                                    text = language.pick("اسکین شدہ کارڈ سے اصلی نام خودکار شامل ہو گیا", "Real name auto-filled from scanned card"),
-                                                    color = ProfitGreen,
-                                                    style = MaterialTheme.typography.labelSmall
-                                                )
-                                            }
-                                        } else if (matchedManualBeneficiary != null && matchedManualBeneficiary.beneficiaryName.isNotBlank()) {
-                                            {
-                                                Text(
-                                                    text = language.pick(
-                                                        "پرانا ریکارڈ ملا: ${matchedManualBeneficiary.beneficiaryName} (لگانے کے لیے ٹیپ کریں)",
-                                                        "Match found: ${matchedManualBeneficiary.beneficiaryName} (tap to fill)"
-                                                    ),
-                                                    color = EmeraldPrimary,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    modifier = Modifier.clickable {
-                                                        beneficiaryName = matchedManualBeneficiary.beneficiaryName
-                                                        if (cnic.isBlank()) cnic = matchedManualBeneficiary.cnic
-                                                        nameAutoFilledFromCard = true
-                                                    }
-                                                )
-                                            }
-                                        } else null,
-                                        trailingIcon = if (nameAutoFilledFromCard && beneficiaryName.isNotBlank()) {
-                                            { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ProfitGreen) }
-                                        } else null,
-                                        singleLine = true,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("pos_beneficiary_name_input")
-                                    )
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(
-                                            value = cardNumber,
-                                            onValueChange = { cardNumber = it },
-                                            label = { Text(language.pick("کارڈ نمبر / BOP", "Card #")) },
-                                            trailingIcon = if (scannedViaNfc && cardNumber.isNotBlank()) {
-                                                { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ProfitGreen, modifier = Modifier.size(18.dp)) }
-                                            } else null,
-                                            singleLine = true,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("pos_card_number_input")
-                                        )
-                                        OutlinedTextField(value = cnic, onValueChange = { cnic = it }, label = { Text(language.pick("شناختی کارڈ", "CNIC")) }, singleLine = true, modifier = Modifier.weight(1f))
-                                    }
-
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = language.pick("راشن مہینے:", "Ration Months:"),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        listOf(1, 2, 3).forEach { m ->
-                                            FilterChip(
-                                                selected = selectedMonths == m,
-                                                onClick = { selectedMonths = m },
-                                                label = {
-                                                    Text(
-                                                        text = language.pick("$m مہینہ", "$m Mo"),
-                                                        style = MaterialTheme.typography.labelSmall
-                                                    )
-                                                }
-                                            )
-                                        }
-                                    }
-
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(value = subsidyLimitStr, onValueChange = { subsidyLimitStr = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text(language.pick("ماہانہ کوٹہ", "Monthly Quota")) }, singleLine = true, modifier = Modifier.weight(1f))
-                                        OutlinedTextField(value = feeDeductionStr, onValueChange = { feeDeductionStr = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text(language.pick("سروس فیس", "Fee")) }, singleLine = true, modifier = Modifier.weight(1f))
-                                    }
-                                    Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        QUICK_SERVICE_FEE_PRESETS.forEach { presetFee ->
-                                            FilterChip(selected = feeDeduction.toLong() == presetFee, onClick = { feeDeductionStr = presetFee.toString() }, label = { Text("Rs. $presetFee", style = MaterialTheme.typography.labelSmall) })
-                                        }
-                                    }
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(language.pick("کل کارڈ راشن لمٹ ($selectedMonths مہینہ):", "Total Card Limit ($selectedMonths mo):"), fontWeight = FontWeight.Bold)
-                                        Text(formatPkr(netRationValue, language), fontWeight = FontWeight.ExtraBold, color = ProfitGreen)
-                                    }
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        FilledTonalButton(onClick = { loadStandard3000Pack() }, modifier = Modifier.weight(1f)) { Text(language.pick("اسٹینڈرڈ پیک لوڈ", "Standard Pack")) }
-                                        if (cartItems.isNotEmpty()) OutlinedButton(onClick = { cartItems = emptyList() }) { Text(language.pick("خالی", "Clear")) }
-                                    }
-                                }
-                            }
-                        }
-
-                        if (cartItems.isNotEmpty()) {
-                            item {
-                                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
-                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        cartItems.forEach { ci ->
-                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(ci.item.nameUrdu.ifBlank { ci.item.nameEnglish }, fontWeight = FontWeight.Bold)
-                                                    Text("${formatPkr(ci.effectivePrice, language)} x ${formatQty(ci.quantity)} = ${formatPkr(ci.lineTotal, language)}", style = MaterialTheme.typography.labelSmall)
-                                                }
-                                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                                    IconButton(onClick = { editingCartPriceItem = ci }) { Icon(Icons.Default.Edit, contentDescription = null, tint = SaffronSecondary, modifier = Modifier.size(18.dp)) }
-                                                    IconButton(onClick = { addOrIncrementCart(ci.item, -1.0) }) { Icon(Icons.Default.Remove, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                                                    Text(formatQty(ci.quantity), fontWeight = FontWeight.Bold)
-                                                    IconButton(onClick = { addOrIncrementCart(ci.item, 1.0) }) { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp)) }
-                                                }
-                                            }
-                                            HorizontalDivider()
-                                        }
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text(language.pick("بل کل رقم:", "Bill Total:"), fontWeight = FontWeight.Bold)
-                                            Text(formatPkr(cartTotal, language), fontWeight = FontWeight.ExtraBold, color = EmeraldPrimary)
-                                        }
-                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text(language.pick("کارڈ سے کٹوتی:", "From Card:"), style = MaterialTheme.typography.labelMedium)
-                                            Text(formatPkr(subsidyDeducted, language), fontWeight = FontWeight.Bold, color = ProfitGreen)
-                                        }
-                                        if (extraCashNeeded > 0.0) {
-                                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text(language.pick("اضافی رقم:", "Extra Top-Up:"), style = MaterialTheme.typography.labelMedium)
-                                                Text(formatPkr(extraCashNeeded, language), fontWeight = FontWeight.Bold, color = SaffronSecondary)
-                                            }
-                                        }
-                                        Button(
-                                            onClick = {
-                                                onCheckoutRationBill(
-                                                    cartItems, cardUid, cardNumber, beneficiaryName, cnic, phone,
-                                                    subsidyLimit, feeDeduction, alreadyUsedThisMonth, scannedViaNfc,
-                                                    note, selectedMonths, null
-                                                ) {
-                                                    cartItems = emptyList(); beneficiaryName = ""; cnic = ""; phone = ""; cardNumber = ""; cardUid = ""; note = ""; scannedViaNfc = false; selectedMonths = 1; onClearScannedNfc()
-                                                }
-                                            },
-                                            enabled = !isBusy, shape = RoundedCornerShape(14.dp), colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary), modifier = Modifier.fillMaxWidth().height(48.dp)
-                                        ) { Text(language.pick("راشن کارڈ بل محفوظ کریں", "Save Ration Card Bill"), fontWeight = FontWeight.Bold) }
-                                    }
-                                }
-                            }
-                        }
-
-                        item {
-                            OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }, placeholder = { Text(language.pick("راشن تلاش کریں...", "Search ration items...")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        }
-
-                        items(filteredItems, key = { it.id }) { item ->
-                            val inCartQty = cartItems.firstOrNull { it.item.id == item.id }?.quantity ?: 0.0
-                            Card(modifier = Modifier.fillMaxWidth().clickable { addOrIncrementCart(item, 1.0) }, shape = RoundedCornerShape(14.dp)) {
-                                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(item.nameUrdu.ifBlank { item.nameEnglish }, fontWeight = FontWeight.Bold)
-                                        Text("${formatPkr(item.price, language)} / ${unitLabel(item.unit, language)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        OutlinedButton(onClick = { editingItem = item }, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) { Icon(Icons.Default.PriceChange, contentDescription = null, modifier = Modifier.size(15.dp)) }
-                                        if (inCartQty > 0) Surface(color = EmeraldPrimary, shape = RoundedCornerShape(50.dp)) { Text(formatQty(inCartQty), color = Color.White, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) }
-                                        else FilledTonalButton(onClick = { addOrIncrementCart(item, 1.0) }, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text(language.pick("شامل", "Add")) }
                                     }
                                 }
                             }
@@ -1042,17 +1255,48 @@ fun MaryamRationCardScreen(
                     }
 
                     RationCardTab.ITEMS -> {
-                        item { Button(onClick = { showAddItemDialog = true }, modifier = Modifier.fillMaxWidth()) { Text(language.pick("نئی راشن چیز شامل کریں", "Add New Ration Item")) } }
-                        items(filteredCatalogItems, key = { it.id }) { item ->
-                            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(item.nameUrdu.ifBlank { item.nameEnglish }, fontWeight = FontWeight.Bold)
-                                        Text("${formatPkr(item.price, language)} / ${unitLabel(item.unit, language)}", style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    Row {
-                                        IconButton(onClick = { editingItem = item }) { Icon(Icons.Default.PriceChange, contentDescription = null) }
-                                        IconButton(onClick = { onDeleteRationItem(item.id) }) { Icon(Icons.Default.Delete, contentDescription = null, tint = UdharCrimson) }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = catalogSearchQuery,
+                                onValueChange = { catalogSearchQuery = it },
+                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                                placeholder = { Text(language.pick("تلاش کریں...", "Search items...")) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                                ),
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(
+                                onClick = { showAddItemDialog = true },
+                                colors = ButtonDefaults.buttonColors(containerColor = RationImperialGreen)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.size(4.dp))
+                                Text(language.pick("نئی چیز", "Add"))
+                            }
+                        }
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(filteredCatalogItems, key = { it.id }) { item ->
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                ) {
+                                    Row(modifier = Modifier.fillMaxWidth().padding(11.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(item.nameUrdu.ifBlank { item.nameEnglish }, fontWeight = FontWeight.Bold)
+                                            Text("${formatPkr(item.price, language)} / ${unitLabel(item.unit, language)}", style = MaterialTheme.typography.labelSmall, color = RationImperialGreen)
+                                        }
+                                        Row {
+                                            IconButton(onClick = { editingItem = item }) { Icon(Icons.Default.PriceChange, contentDescription = null) }
+                                            IconButton(onClick = { onDeleteRationItem(item.id) }) { Icon(Icons.Default.Delete, contentDescription = null, tint = UdharCrimson) }
+                                        }
                                     }
                                 }
                             }
@@ -1060,28 +1304,49 @@ fun MaryamRationCardScreen(
                     }
 
                     RationCardTab.HISTORY -> {
-                        item { OutlinedTextField(value = historySearch, onValueChange = { historySearch = it }, leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }, placeholder = { Text(language.pick("تلاش کریں...", "Search history...")) }, singleLine = true, modifier = Modifier.fillMaxWidth()) }
-                        items(filteredHistory, key = { it.id }) { bill ->
-                            Card(modifier = Modifier.fillMaxWidth().clickable { onOpenReceipt(bill) }, shape = RoundedCornerShape(14.dp)) {
-                                Row(modifier = Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(bill.beneficiaryName, fontWeight = FontWeight.Bold)
-                                        Text(
-                                            text = "${bill.billNumber} • ${ReceiptFormatter.formatDateTime(bill.createdAt?.toDate()?.time ?: System.currentTimeMillis())}",
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                        if (bill.note.isNotBlank()) {
-                                            Text(bill.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        }
-                                    }
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(formatPkr(bill.totalAmount, language), fontWeight = FontWeight.Bold, color = EmeraldPrimary)
-                                        IconButton(onClick = { editingBill = bill }) {
-                                            Icon(
-                                                imageVector = Icons.Default.Edit,
-                                                contentDescription = language.pick("بل ایڈٹ کریں", "Edit Bill"),
-                                                tint = SaffronSecondary
+                        OutlinedTextField(
+                            value = historySearch,
+                            onValueChange = { historySearch = it },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            placeholder = { Text(language.pick("نام، کارڈ یا بل نمبر تلاش کریں...", "Search history...")) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surface
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(filteredHistory, key = { it.id }) { bill ->
+                                Card(
+                                    modifier = Modifier.fillMaxWidth().clickable { onOpenReceipt(bill) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                ) {
+                                    Row(modifier = Modifier.fillMaxWidth().padding(11.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(bill.beneficiaryName, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                text = "${bill.billNumber} • ${ReceiptFormatter.formatDateTime(bill.createdAt?.toDate()?.time ?: System.currentTimeMillis())}",
+                                                style = MaterialTheme.typography.labelSmall
                                             )
+                                            if (bill.note.isNotBlank()) {
+                                                Text(bill.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(formatPkr(bill.totalAmount, language), fontWeight = FontWeight.Bold, color = RationImperialGreen)
+                                            IconButton(onClick = { editingBill = bill }) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Edit,
+                                                    contentDescription = language.pick("بل ایڈٹ کریں", "Edit Bill"),
+                                                    tint = SaffronSecondary
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -1091,6 +1356,41 @@ fun MaryamRationCardScreen(
                 }
             }
         }
+    }
+
+    if (showCartModal && cartItems.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { showCartModal = false },
+            title = { Text(language.pick("راشن بل کارٹ (${cartItems.size})", "Ration Bill Cart (${cartItems.size})"), fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    cartItems.forEach { ci ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(ci.item.nameUrdu.ifBlank { ci.item.nameEnglish }, fontWeight = FontWeight.Bold)
+                                Text("${formatPkr(ci.effectivePrice, language)} x ${formatQty(ci.quantity)} = ${formatPkr(ci.lineTotal, language)}", style = MaterialTheme.typography.labelSmall)
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { editingCartPriceItem = ci }) { Icon(Icons.Default.Edit, contentDescription = null, tint = SaffronSecondary, modifier = Modifier.size(18.dp)) }
+                                IconButton(onClick = { addOrIncrementCart(ci.item, -1.0) }) { Icon(Icons.Default.Remove, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                                Text(formatQty(ci.quantity), fontWeight = FontWeight.Bold)
+                                IconButton(onClick = { addOrIncrementCart(ci.item, 1.0) }) { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp)) }
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showCartModal = false }) { Text(language.pick("ٹھیک ہے", "Done")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { cartItems = emptyList(); showCartModal = false }) { Text(language.pick("کارٹ خالی", "Clear All"), color = UdharCrimson) }
+            }
+        )
     }
 
     val billBeingEdited = editingBill
@@ -1116,26 +1416,10 @@ fun MaryamRationCardScreen(
             onDismissRequest = { editingBill = null },
             title = { Text(language.pick("راشن کارڈ بل ایڈٹ کریں", "Edit Ration Card Bill")) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = editName,
-                        onValueChange = { editName = it },
-                        label = { Text(language.pick("صارف کا نام", "Beneficiary Name")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = editCardNo,
-                        onValueChange = { editCardNo = it },
-                        label = { Text(language.pick("کارڈ نمبر", "Card Number")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = editName, onValueChange = { editName = it }, label = { Text(language.pick("صارف کا نام", "Beneficiary Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = editCardNo, onValueChange = { editCardNo = it }, label = { Text(language.pick("کارڈ نمبر", "Card Number")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(language.pick("مہینے:", "Months:"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         listOf(1, 2, 3).forEach { m ->
                             FilterChip(
@@ -1163,44 +1447,17 @@ fun MaryamRationCardScreen(
                             val netAllowance = ((q - f).coerceAtLeast(0.0)) * editMonths
                             editCashTopUpStr = (newTot - netAllowance).coerceAtLeast(0.0).toLong().toString()
                         },
-                        label = { Text(language.pick("کل بل رقم (2 یا 3 مہینے کے مطابق)", "Total Bill Amount")) },
+                        label = { Text(language.pick("کل بل رقم", "Total Bill Amount")) },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = editQuotaStr,
-                            onValueChange = { editQuotaStr = it.filter { c -> c.isDigit() || c == '.' } },
-                            label = { Text(language.pick("ماہانہ کوٹہ", "Quota")) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = editFeeStr,
-                            onValueChange = { editFeeStr = it.filter { c -> c.isDigit() || c == '.' } },
-                            label = { Text(language.pick("فیس", "Fee")) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
+                        OutlinedTextField(value = editQuotaStr, onValueChange = { editQuotaStr = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text(language.pick("ماہانہ کوٹہ", "Quota")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = editFeeStr, onValueChange = { editFeeStr = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text(language.pick("فیس", "Fee")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.weight(1f))
                     }
-                    OutlinedTextField(
-                        value = editCashTopUpStr,
-                        onValueChange = { editCashTopUpStr = it.filter { c -> c.isDigit() || c == '.' } },
-                        label = { Text(language.pick("اضافی نقد رقم (اگر کارڈ پر ہے تو 0 لکھیں)", "Cash Top-Up (0 if all on card)")) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = editNote,
-                        onValueChange = { editNote = it },
-                        label = { Text(language.pick("نوٹ / تفصیل", "Note")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    OutlinedTextField(value = editCashTopUpStr, onValueChange = { editCashTopUpStr = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text(language.pick("اضافی نقد رقم", "Cash Top-Up")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = editNote, onValueChange = { editNote = it }, label = { Text(language.pick("نوٹ / تفصیل", "Note")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 }
             },
             confirmButton = {
@@ -1224,14 +1481,10 @@ fun MaryamRationCardScreen(
                             cashOverride
                         ) { }
                     }
-                ) {
-                    Text(language.pick("اپڈیٹ محفوظ کریں", "Save Changes"))
-                }
+                ) { Text(language.pick("اپڈیٹ محفوظ کریں", "Save Changes")) }
             },
             dismissButton = {
-                TextButton(onClick = { editingBill = null }) {
-                    Text(language.pick("منسوخ", "Cancel"))
-                }
+                TextButton(onClick = { editingBill = null }) { Text(language.pick("منسوخ", "Cancel")) }
             }
         )
     }

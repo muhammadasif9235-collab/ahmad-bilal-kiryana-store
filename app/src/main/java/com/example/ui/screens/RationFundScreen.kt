@@ -57,11 +57,15 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -77,11 +81,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.R
 import com.example.data.DonationEntryType
 import com.example.data.DonationStatus
 import com.example.data.RationDonation
@@ -91,7 +98,9 @@ import com.example.i18n.pick
 import com.example.services.RaastEmvQrHelper
 import com.example.services.ReceiptFormatter
 import com.example.services.ReceiptPrintHelper
+import com.example.ui.theme.CharityForest
 import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.GoldShimmer
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.SaffronSecondary
 import com.example.ui.theme.UdharCrimson
@@ -150,10 +159,10 @@ fun RationFundScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = HBL QR & Pay, 1 = Verify, 2 = Fund Ledger
     var activeDialogType by remember { mutableStateOf<DonationEntryType?>(null) }
     var previewReceiptPath by remember { mutableStateOf<String?>(null) }
 
-    // Pending HBL transfer submissions awaiting shop owner verification
     val pendingDonations = remember(donations) {
         donations.filter {
             it.entryTypeEnum() == DonationEntryType.DONATION_IN &&
@@ -161,7 +170,6 @@ fun RationFundScreen(
         }
     }
 
-    // Verified & historical ledger (never count PENDING or REJECTED in official fund!)
     val verifiedAndLedgerEntries = remember(donations) {
         donations.filter {
             it.entryTypeEnum() == DonationEntryType.RATION_OUT ||
@@ -193,630 +201,414 @@ fun RationFundScreen(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
+        Column(
             modifier = Modifier
                 .widthIn(max = 720.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 1. Hero Charity Appeal Banner
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-                ) {
+            // 1. Compact Charity Banner with Bespoke Artwork
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.7f)),
+                colors = CardDefaults.cardColors(containerColor = CharityForest)
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_charity_banner_1796283674098),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
+                    )
                     Box(
                         modifier = Modifier
-                            .fillMaxWidth()
+                            .matchParentSize()
                             .background(
-                                Brush.linearGradient(
-                                    colors = listOf(Color(0xFF0A4D3C), Color(0xFF006A4E), Color(0xFF0F5132))
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color(0xE80A3622),
+                                        Color(0xCC0F5132),
+                                        Color(0x99065F46)
+                                    )
                                 )
                             )
-                            .padding(18.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Surface(
-                                    color = SaffronSecondary,
-                                    shape = CircleShape,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Default.VolunteerActivism,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-                                }
-                                Column {
-                                    Text(
-                                        text = language.pick(
-                                            "راشن امداد فنڈ (HBL تصدیق شدہ)",
-                                            "Ration Charity Fund (Verified HBL)"
-                                        ),
-                                        style = MaterialTheme.typography.titleLarge,
-                                        color = Color.White
-                                    )
-                                    Text(
-                                        text = language.pick(
-                                            "احمد بلال کریانہ سٹور ٹانڈہ • ضلع گجرات",
-                                            "Ahmad Bilal Kiryana Store, Tanda • District Gujrat"
-                                        ),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Color(0xFFFDE68A)
-                                    )
-                                }
-                            }
-
-                            Text(
-                                text = language.pick(
-                                    "پہلے نیچے دیے گئے HBL اکاؤنٹ میں رقم بھیجیں، پھر اپنا اکاؤنٹ نمبر اور ٹرانزیکشن آئی ڈی (TID) درج کریں۔ دکاندار کی HBL تصدیق کے بعد ہی رقم فنڈ میں شامل ہوگی۔",
-                                    "First transfer directly to our HBL account below, then submit your Sender Account & Transaction ID (TID). Donations are added to the official fund only after the shop owner verifies receipt in HBL."
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.92f)
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 2. Fund Transparency Summary Row (Counts ONLY VERIFIED Donations!)
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FundStatTile(
-                        label = language.pick("موجودہ تصدیق شدہ فنڈ", "Verified Fund"),
-                        value = formatPkr(availableBalance, language),
-                        color = EmeraldPrimary,
-                        modifier = Modifier.weight(1f)
                     )
-                    FundStatTile(
-                        label = language.pick("کل تصدیق شدہ عطیات", "Verified Donated"),
-                        value = formatPkr(totalDonated, language),
-                        color = ProfitGreen,
-                        modifier = Modifier.weight(1f)
-                    )
-                    FundStatTile(
-                        label = language.pick("مستحق خاندان", "Families"),
-                        value = "$familiesHelped",
-                        color = SaffronSecondary,
-                        modifier = Modifier.weight(0.8f)
-                    )
-                }
-            }
-
-            // 3. Existing Verified HBL Account & QR Code Card + One-Tap Copy Account Number
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(1.dp, Color(0xFF007A5E).copy(alpha = 0.35f)),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Column(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Surface(
-                            color = Color(0xFF007A5E),
-                            shape = RoundedCornerShape(50.dp)
+                            color = SaffronSecondary,
+                            shape = CircleShape,
+                            modifier = Modifier.size(34.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Lock,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Text(
-                                    text = RationBankDetails.BANK_NAME,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White
-                                )
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                             }
                         }
-
-                        Surface(
-                            color = Color(0xFF007A5E).copy(alpha = 0.1f),
-                            shape = RoundedCornerShape(50.dp)
-                        ) {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = language.pick(
-                                    "مستقل مرکزی امداد اکاؤنٹ • ناقابلِ ترمیم (Official HBL RAAST QR)",
-                                    "Locked Central Charity Account • Read-Only (Official HBL RAAST QR)"
-                                ),
+                                text = language.pick("راشن امداد فنڈ (HBL تصدیق شدہ)", "Ration Charity Fund (Verified HBL)"),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = language.pick("موجودہ تصدیق شدہ فنڈ: ${formatPkr(availableBalance, language)}", "Verified Available Fund: ${formatPkr(availableBalance, language)}"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF007A5E),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-                            )
-                        }
-
-                        // Scannable QR Code with centered HBL emblem
-                        val qr = qrBitmap
-                        if (qr != null) {
-                            Box(
-                                modifier = Modifier
-                                    .size(196.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(Color.White)
-                                    .border(2.dp, Color(0xFF007A5E), RoundedCornerShape(16.dp))
-                                    .padding(10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Image(
-                                    bitmap = qr.asImageBitmap(),
-                                    contentDescription = language.pick(
-                                        "HBL راشن ڈونیشن کیو آر کوڈ",
-                                        "HBL Ration Donation QR Code"
-                                    ),
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                                Surface(
-                                    color = Color(0xFF007A5E),
-                                    shape = CircleShape,
-                                    modifier = Modifier
-                                        .size(42.dp)
-                                        .border(2.dp, Color.White, CircleShape)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = "HBL",
-                                            color = Color.White,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Text(
-                            text = RationBankDetails.ACCOUNT_TITLE,
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-
-                        HorizontalDivider()
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = language.pick("بینک", "Bank"),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = RationBankDetails.BANK_NAME,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF007A5E)
-                            )
-                        }
-
-                        BankCopyRow(
-                            label = language.pick("اکاؤنٹ نمبر (HBL)", "HBL Account Number"),
-                            value = RationBankDetails.ACCOUNT_NUMBER,
-                            testTag = "copy_hbl_account_icon_button",
-                            onCopy = {
-                                clipboard.setText(AnnotatedString(RationBankDetails.ACCOUNT_NUMBER))
-                                onShowMessage(
-                                    language.pick(
-                                        "HBL اکاؤنٹ نمبر کاپی ہو گیا: ${RationBankDetails.ACCOUNT_NUMBER}",
-                                        "HBL Account Number copied: ${RationBankDetails.ACCOUNT_NUMBER}"
-                                    )
-                                )
-                            }
-                        )
-
-                        BankCopyRow(
-                            label = "IBAN",
-                            value = RationBankDetails.IBAN,
-                            testTag = "copy_hbl_iban_button",
-                            onCopy = {
-                                clipboard.setText(AnnotatedString(RationBankDetails.IBAN))
-                                onShowMessage(
-                                    language.pick(
-                                        "IBAN کاپی ہو گیا: ${RationBankDetails.IBAN}",
-                                        "IBAN copied: ${RationBankDetails.IBAN}"
-                                    )
-                                )
-                            }
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = language.pick("برانچ کا نام", "Branch Name"),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = RationBankDetails.BRANCH_NAME,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-
-                        // Prominent One-Tap Copy Account Number + Share Row
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = {
-                                    clipboard.setText(AnnotatedString(RationBankDetails.ACCOUNT_NUMBER))
-                                    onShowMessage(
-                                        language.pick(
-                                            "اکاؤنٹ نمبر کاپی ہو گیا: ${RationBankDetails.ACCOUNT_NUMBER}",
-                                            "Account Number copied: ${RationBankDetails.ACCOUNT_NUMBER}"
-                                        )
-                                    )
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF007A5E)),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .weight(1.15f)
-                                    .testTag("copy_hbl_account_button")
-                            ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(17.dp))
-                                Spacer(Modifier.size(6.dp))
-                                Text(
-                                    language.pick("اکاؤنٹ نمبر کاپی کریں", "Copy Account Number"),
-                                    maxLines = 1
-                                )
-                            }
-                            FilledTonalButton(
-                                onClick = {
-                                    val appeal = buildDonationAppealMessage(language)
-                                    ReceiptPrintHelper.shareText(
-                                        context = context,
-                                        text = appeal,
-                                        title = language.pick("راشن امداد اکاؤنٹ شیئر کریں", "Share Ration Donation Account")
-                                    )
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .weight(0.85f)
-                                    .testTag("share_donation_account_button")
-                            ) {
-                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(17.dp))
-                                Spacer(Modifier.size(5.dp))
-                                Text(language.pick("واٹس ایپ شیئر", "Share"), maxLines = 1)
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 4. Action Buttons: Submit HBL Donation Proof / Record Ration Distribution
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Button(
-                        onClick = { activeDialogType = DonationEntryType.DONATION_IN },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("record_donation_in_button")
-                    ) {
-                        Icon(Icons.Default.Favorite, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(language.pick("HBL عطیہ جمع کریں", "Submit Donation"))
-                    }
-                    FilledTonalButton(
-                        onClick = { activeDialogType = DonationEntryType.RATION_OUT },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("record_ration_out_button")
-                    ) {
-                        Icon(Icons.Default.VolunteerActivism, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(language.pick("راشن تقسیم", "Give Ration"))
-                    }
-                }
-            }
-
-            // 5. Shop Owner Pending Verification Queue (تصدیق طلب عطیات)
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.HourglassTop,
-                            contentDescription = null,
-                            tint = WarningAmber,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Text(
-                            text = language.pick(
-                                "تصدیق طلب عطیات (${pendingDonations.size})",
-                                "Pending Verification (${pendingDonations.size})"
-                            ),
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    if (pendingDonations.isNotEmpty()) {
-                        Surface(
-                            color = WarningAmber.copy(alpha = 0.16f),
-                            shape = RoundedCornerShape(50.dp)
-                        ) {
-                            Text(
-                                text = language.pick("فنڈ میں شامل نہیں", "Not in Fund Yet"),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = WarningAmber,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                color = GoldShimmer,
+                                maxLines = 1
                             )
                         }
                     }
                 }
             }
 
-            if (pendingDonations.isEmpty()) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                        )
+            // 2. 3-Tab Switcher
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(14.dp),
+                shadowElevation = 1.dp
+            ) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(2.dp)) {
+                    SegmentedButton(
+                        selected = activeTab == 0,
+                        onClick = { activeTab = 0 },
+                        shape = SegmentedButtonDefaults.itemShape(0, 3)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.VerifiedUser,
-                                contentDescription = null,
-                                tint = ProfitGreen,
-                                modifier = Modifier.size(22.dp)
-                            )
-                            Text(
-                                text = language.pick(
-                                    "کوئی عطیہ تصدیق کا منتظر نہیں۔ نئے HBL عطیات پہلے یہاں تصدیق کے لیے آئیں گے۔",
-                                    "No donations waiting for verification. New HBL donations will appear here for owner review before entering the fund."
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Text(language.pick("HBL QR و عطیہ", "HBL QR & Pay"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
                     }
-                }
-            } else {
-                items(pendingDonations, key = { "pending_${it.id}" }) { entry ->
-                    PendingDonationVerificationCard(
-                        language = language,
-                        entry = entry,
-                        onPreviewReceipt = { path -> previewReceiptPath = path },
-                        onApprove = { onUpdateDonationStatus(entry.id, DonationStatus.VERIFIED) },
-                        onReject = { onUpdateDonationStatus(entry.id, DonationStatus.REJECTED) }
-                    )
+                    SegmentedButton(
+                        selected = activeTab == 1,
+                        onClick = { activeTab = 1 },
+                        shape = SegmentedButtonDefaults.itemShape(1, 3)
+                    ) {
+                        Text(language.pick("تصدیق (${pendingDonations.size})", "Verify (${pendingDonations.size})"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                    }
+                    SegmentedButton(
+                        selected = activeTab == 2,
+                        onClick = { activeTab = 2 },
+                        shape = SegmentedButtonDefaults.itemShape(2, 3)
+                    ) {
+                        Text(language.pick("ریکارڈ (${verifiedAndLedgerEntries.size})", "Ledger"), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
 
-            // 6. Suggested Gujrat Ration Packs
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f))
-                ) {
+            when (activeTab) {
+                0 -> {
+                    // Single-Viewport HBL Account, QR & Action Controls
                     Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(
-                            text = language.pick("راشن پیکج گائیڈ (گجرات ریٹس)", "Suggested Ration Packs (Gujrat Rates)"),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = language.pick(
-                                "• چھوٹا راشن پیک (3,500 روپے): آٹا 10 کلو، گھی 1 کلو، چینی 2 کلو، دال 1 کلو، چائے، نمک",
-                                "• Small Family Pack (Rs. 3,500): Atta 10kg, Ghee 1kg, Sugar 2kg, Daal 1kg, Tea, Salt"
-                            ),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        Text(
-                            text = language.pick(
-                                "• مکمل خاندانی راشن پیک (6,500 روپے): آٹا 20 کلو، گھی 2 کلو، چینی 3 کلو، چاول 3 کلو، دالیں 2 کلو، چائے، مصالحے",
-                                "• Full Family Pack (Rs. 6,500): Atta 20kg, Ghee 2kg, Sugar 3kg, Rice 3kg, Pulses 2kg, Tea, Spices"
-                            ),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-            }
-
-            // 7. Verified & Historical Charity Ledger
-            item {
-                Text(
-                    text = language.pick("تصدیق شدہ راشن فنڈ ریکارڈ", "Verified Charity Fund Log"),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            if (verifiedAndLedgerEntries.isEmpty()) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Text(
-                            text = language.pick(
-                                "ابھی کوئی تصدیق شدہ عطیہ یا راشن تقسیم درج نہیں ہوئی۔",
-                                "No verified donations or ration distributions logged yet."
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(20.dp)
-                        )
-                    }
-                }
-            } else {
-                items(verifiedAndLedgerEntries, key = { it.id }) { entry ->
-                    val isDonation = entry.entryTypeEnum() == DonationEntryType.DONATION_IN
-                    val isRejected = isDonation && entry.statusEnum() == DonationStatus.REJECTED
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            when {
-                                isRejected -> UdharCrimson.copy(alpha = 0.35f)
-                                isDonation -> ProfitGreen.copy(alpha = 0.35f)
-                                else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-                            }
-                        ),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        Card(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            shape = RoundedCornerShape(20.dp),
+                            border = BorderStroke(1.2.dp, Color(0xFF007A5E).copy(alpha = 0.45f)),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.Top
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Surface(color = Color(0xFF007A5E), shape = RoundedCornerShape(50.dp)) {
                                     Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(
-                                            text = entry.personName,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
+                                        Icon(Icons.Default.Lock, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+                                        Text("${RationBankDetails.BANK_NAME} • ${RationBankDetails.ACCOUNT_TITLE}", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                val qr = qrBitmap
+                                if (qr != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(152.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color.White)
+                                            .border(2.dp, Color(0xFF007A5E), RoundedCornerShape(14.dp))
+                                            .padding(8.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Image(
+                                            bitmap = qr.asImageBitmap(),
+                                            contentDescription = language.pick("HBL راشن ڈونیشن کیو آر کوڈ", "HBL Ration Donation QR Code"),
+                                            modifier = Modifier.fillMaxSize()
                                         )
-                                        if (isDonation) {
-                                            Surface(
-                                                color = if (isRejected) UdharCrimson.copy(alpha = 0.14f) else ProfitGreen.copy(alpha = 0.14f),
-                                                shape = RoundedCornerShape(50.dp)
-                                            ) {
-                                                Text(
-                                                    text = if (isRejected) {
-                                                        language.pick("مسترد", "Rejected")
-                                                    } else {
-                                                        language.pick("تصدیق شدہ", "Verified")
-                                                    },
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (isRejected) UdharCrimson else ProfitGreen,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                                                )
+                                        Surface(
+                                            color = Color(0xFF007A5E),
+                                            shape = CircleShape,
+                                            modifier = Modifier.size(34.dp).border(2.dp, Color.White, CircleShape)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text("HBL", color = Color.White, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                             }
                                         }
                                     }
-                                    Text(
-                                        text = if (isDonation) {
-                                            if (isRejected) language.pick("مسترد شدہ عطیہ (فنڈ میں شامل نہیں)", "Rejected Donation (Not counted)")
-                                            else language.pick("تصدیق شدہ HBL عطیہ", "Verified HBL Donation")
-                                        } else {
-                                            language.pick("راشن تقسیم (مستحق خاندان)", "Ration Distributed")
-                                        } + " • " + ReceiptFormatter.formatDateTime(
-                                            entry.createdAt?.toDate()?.time ?: System.currentTimeMillis()
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (entry.senderAccount.isNotBlank()) {
-                                        Text(
-                                            text = "${language.pick("بھیجنے والا اکاؤنٹ", "Sender")}: ${entry.senderAccount}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
-                                    if (entry.transactionId.isNotBlank()) {
-                                        Text(
-                                            text = "TID: ${entry.transactionId}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                    if (entry.rationSummary.isNotBlank()) {
-                                        Text(
-                                            text = entry.rationSummary,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                    }
                                 }
-                                Text(
-                                    text = when {
-                                        isRejected -> formatPkr(entry.amount, language)
-                                        isDonation -> "+" + formatPkr(entry.amount, language)
-                                        else -> "-" + formatPkr(entry.amount, language)
-                                    },
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = when {
-                                        isRejected -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        isDonation -> ProfitGreen
-                                        else -> SaffronSecondary
+
+                                BankCopyRow(
+                                    label = "${language.pick("اکاؤنٹ نمبر", "Account #")} • ${RationBankDetails.BRANCH_NAME}",
+                                    value = RationBankDetails.ACCOUNT_NUMBER,
+                                    testTag = "copy_hbl_account_icon_button",
+                                    onCopy = {
+                                        clipboard.setText(AnnotatedString(RationBankDetails.ACCOUNT_NUMBER))
+                                        onShowMessage(language.pick("HBL اکاؤنٹ نمبر کاپی ہو گیا: ${RationBankDetails.ACCOUNT_NUMBER}", "HBL Account Number copied: ${RationBankDetails.ACCOUNT_NUMBER}"))
                                     }
                                 )
-                            }
 
-                            if (entry.receiptImagePath.isNotBlank()) {
-                                OutlinedButton(
-                                    onClick = { previewReceiptPath = entry.receiptImagePath },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                    shape = RoundedCornerShape(10.dp)
+                                BankCopyRow(
+                                    label = "IBAN",
+                                    value = RationBankDetails.IBAN,
+                                    testTag = "copy_hbl_iban_button",
+                                    onCopy = {
+                                        clipboard.setText(AnnotatedString(RationBankDetails.IBAN))
+                                        onShowMessage(language.pick("IBAN کاپی ہو گیا: ${RationBankDetails.IBAN}", "IBAN copied: ${RationBankDetails.IBAN}"))
+                                    }
+                                )
+
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = {
+                                            clipboard.setText(AnnotatedString(RationBankDetails.ACCOUNT_NUMBER))
+                                            onShowMessage(language.pick("اکاؤنٹ نمبر کاپی ہو گیا: ${RationBankDetails.ACCOUNT_NUMBER}", "Account Number copied: ${RationBankDetails.ACCOUNT_NUMBER}"))
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF007A5E)),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(1.1f).testTag("copy_hbl_account_button")
+                                    ) {
+                                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.size(4.dp))
+                                        Text(language.pick("اکاؤنٹ کاپی", "Copy Account"), maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                    }
+                                    FilledTonalButton(
+                                        onClick = {
+                                            val appeal = buildDonationAppealMessage(language)
+                                            ReceiptPrintHelper.shareText(context = context, text = appeal, title = language.pick("راشن امداد اکاؤنٹ شیئر کریں", "Share Ration Donation Account"))
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier.weight(0.9f).testTag("share_donation_account_button")
+                                    ) {
+                                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.size(4.dp))
+                                        Text(language.pick("واٹس ایپ شیئر", "Share"), maxLines = 1, style = MaterialTheme.typography.labelMedium)
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+
+                        // Pinned Action Row
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { activeDialogType = DonationEntryType.DONATION_IN },
+                                colors = ButtonDefaults.buttonColors(containerColor = ProfitGreen),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("record_donation_in_button")
+                            ) {
+                                Icon(Icons.Default.Favorite, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.size(4.dp))
+                                Text(language.pick("HBL عطیہ جمع کریں", "Submit Donation"), maxLines = 1, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            }
+                            FilledTonalButton(
+                                onClick = { activeDialogType = DonationEntryType.RATION_OUT },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f).height(48.dp).testTag("record_ration_out_button")
+                            ) {
+                                Icon(Icons.Default.VolunteerActivism, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(Modifier.size(4.dp))
+                                Text(language.pick("راشن تقسیم", "Give Ration"), maxLines = 1, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                1 -> {
+                    // Tab 1: Ration Packs Guide + Pending Verification Queue
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, GoldShimmer.copy(alpha = 0.6f))
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = language.pick("راشن پیکج گائیڈ (گجرات ریٹس)", "Ration Pack Guide (Gujrat)"),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = CharityForest
+                            )
+                            Text(
+                                text = language.pick(
+                                    "• چھوٹا پیک (Rs. 3,500)  • مکمل خاندانی پیک (Rs. 6,500)",
+                                    "• Small Pack (Rs. 3,500)  • Full Family Pack (Rs. 6,500)"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (pendingDonations.isEmpty()) {
+                        Card(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxSize().padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = ProfitGreen, modifier = Modifier.size(42.dp))
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = language.pick(
+                                        "کوئی عطیہ تصدیق کا منتظر نہیں۔ نئے HBL عطیات پہلے یہاں تصدیق کے لیے آئیں گے۔",
+                                        "No donations waiting for verification. New HBL donations appear here for owner review."
+                                    ),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(pendingDonations, key = { "pending_${it.id}" }) { entry ->
+                                PendingDonationVerificationCard(
+                                    language = language,
+                                    entry = entry,
+                                    onPreviewReceipt = { path -> previewReceiptPath = path },
+                                    onApprove = { onUpdateDonationStatus(entry.id, DonationStatus.VERIFIED) },
+                                    onReject = { onUpdateDonationStatus(entry.id, DonationStatus.REJECTED) }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                2 -> {
+                    // Tab 2: Transparency KPIs + Verified Ledger
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FundStatTile(language.pick("موجودہ فنڈ", "Verified Fund"), formatPkr(availableBalance, language), EmeraldPrimary, Modifier.weight(1f))
+                        FundStatTile(language.pick("کل عطیات", "Donated"), formatPkr(totalDonated, language), ProfitGreen, Modifier.weight(1f))
+                        FundStatTile(language.pick("خاندان", "Families"), "$familiesHelped", SaffronSecondary, Modifier.weight(0.75f))
+                    }
+
+                    if (verifiedAndLedgerEntries.isEmpty()) {
+                        Card(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Box(modifier = Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = language.pick("ابھی کوئی تصدیق شدہ عطیہ یا راشن تقسیم درج نہیں ہوئی۔", "No verified donations or ration distributions logged yet."),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(verifiedAndLedgerEntries, key = { it.id }) { entry ->
+                                val isDonation = entry.entryTypeEnum() == DonationEntryType.DONATION_IN
+                                val isRejected = isDonation && entry.statusEnum() == DonationStatus.REJECTED
+                                Card(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        when {
+                                            isRejected -> UdharCrimson.copy(alpha = 0.35f)
+                                            isDonation -> ProfitGreen.copy(alpha = 0.35f)
+                                            else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                        }
+                                    ),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                                 ) {
-                                    Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.size(4.dp))
-                                    Text(
-                                        text = language.pick("رسید کی تصویر دیکھیں", "View Receipt Screenshot"),
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
+                                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(entry.personName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                                    if (isDonation) {
+                                                        Surface(color = if (isRejected) UdharCrimson.copy(alpha = 0.14f) else ProfitGreen.copy(alpha = 0.14f), shape = RoundedCornerShape(50.dp)) {
+                                                            Text(
+                                                                text = if (isRejected) language.pick("مسترد", "Rejected") else language.pick("تصدیق شدہ", "Verified"),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = if (isRejected) UdharCrimson else ProfitGreen,
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Text(
+                                                    text = (if (isDonation) if (isRejected) language.pick("مسترد شدہ عطیہ", "Rejected Donation") else language.pick("تصدیق شدہ HBL عطیہ", "Verified HBL Donation") else language.pick("راشن تقسیم", "Ration Distributed")) +
+                                                        " • " + ReceiptFormatter.formatDateTime(entry.createdAt?.toDate()?.time ?: System.currentTimeMillis()),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                if (entry.transactionId.isNotBlank()) {
+                                                    Text("TID: ${entry.transactionId}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                                }
+                                                if (entry.rationSummary.isNotBlank()) {
+                                                    Text(entry.rationSummary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                }
+                                            }
+                                            Text(
+                                                text = when {
+                                                    isRejected -> formatPkr(entry.amount, language)
+                                                    isDonation -> "+" + formatPkr(entry.amount, language)
+                                                    else -> "-" + formatPkr(entry.amount, language)
+                                                },
+                                                style = MaterialTheme.typography.titleSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = when {
+                                                    isRejected -> MaterialTheme.colorScheme.onSurfaceVariant
+                                                    isDonation -> ProfitGreen
+                                                    else -> SaffronSecondary
+                                                }
+                                            )
+                                        }
+
+                                        if (entry.receiptImagePath.isNotBlank()) {
+                                            OutlinedButton(
+                                                onClick = { previewReceiptPath = entry.receiptImagePath },
+                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                shape = RoundedCornerShape(10.dp)
+                                            ) {
+                                                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(15.dp))
+                                                Spacer(Modifier.size(4.dp))
+                                                Text(language.pick("رسید دیکھیں", "View Receipt"), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

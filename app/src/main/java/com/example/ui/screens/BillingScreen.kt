@@ -56,6 +56,7 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -90,6 +91,9 @@ import com.example.i18n.label
 import com.example.i18n.pick
 import com.example.i18n.unitLabel
 import com.example.ui.components.PosLowStockWarningBanner
+import com.example.ui.theme.BillingCobalt
+import com.example.ui.theme.BillingCobaltDark
+import com.example.ui.theme.GoldShimmer
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.UdharCrimson
 import com.example.ui.theme.WarningAmber
@@ -215,27 +219,35 @@ fun BillingScreen(
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(modifier = Modifier.widthIn(max = 720.dp).fillMaxSize()) {
-            SingleChoiceSegmentedButtonRow(
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shape = RoundedCornerShape(14.dp),
+                shadowElevation = 2.dp,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
             ) {
-                SegmentedButton(
-                    selected = activeTab == 0,
-                    onClick = { activeTab = 0 },
-                    shape = SegmentedButtonDefaults.itemShape(0, 2),
-                    modifier = Modifier.testTag("billing_new_bill_tab")
-                ) { Text(language.pick("نیا بل / آرڈر", "New Bill / Order"), style = MaterialTheme.typography.labelMedium) }
-                SegmentedButton(
-                    selected = activeTab == 1,
-                    onClick = { activeTab = 1 },
-                    shape = SegmentedButtonDefaults.itemShape(1, 2),
-                    modifier = Modifier.testTag("billing_history_tab")
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier.fillMaxWidth().padding(2.dp)
                 ) {
-                    val pendingCount = orders.count { it.statusEnum() == OrderStatus.PENDING }
-                    Text(
-                        if (pendingCount > 0) language.pick("آرڈرز و بل ($pendingCount)", "Orders ($pendingCount)")
-                        else language.pick("آرڈرز اور بلز", "Orders & Bills"),
-                        style = MaterialTheme.typography.labelMedium
-                    )
+                    SegmentedButton(
+                        selected = activeTab == 0,
+                        onClick = { activeTab = 0 },
+                        shape = SegmentedButtonDefaults.itemShape(0, 2),
+                        modifier = Modifier.testTag("billing_new_bill_tab")
+                    ) { Text(language.pick("نیا بل / آرڈر", "New Bill / Order"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold) }
+                    SegmentedButton(
+                        selected = activeTab == 1,
+                        onClick = { activeTab = 1 },
+                        shape = SegmentedButtonDefaults.itemShape(1, 2),
+                        modifier = Modifier.testTag("billing_history_tab")
+                    ) {
+                        val pendingCount = orders.count { it.statusEnum() == OrderStatus.PENDING }
+                        Text(
+                            if (pendingCount > 0) language.pick("آرڈرز و بل ($pendingCount)", "Orders ($pendingCount)")
+                            else language.pick("آرڈرز اور بلز", "Orders & Bills"),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
             }
                         if (activeTab == 0) {
@@ -314,6 +326,11 @@ fun BillingScreen(
                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surface,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                            focusedBorderColor = BillingCobalt
+                        ),
                         modifier = Modifier.weight(1.35f).testTag("billing_search_input")
                     )
 
@@ -445,9 +462,10 @@ fun BillingScreen(
 
                 if (cartItems.isNotEmpty()) {
                     Surface(
-                        color = MaterialTheme.colorScheme.primary,
+                        color = BillingCobaltDark,
                         contentColor = Color.White,
                         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                        border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.7f)),
                         shadowElevation = 8.dp,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -460,7 +478,7 @@ fun BillingScreen(
                                 Text(
                                     text = "${cartItems.size} ${language.pick("اشیاء منتخب", "items in bill")}",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.85f)
+                                    color = GoldShimmer
                                 )
                                 Text(
                                     text = formatPkr(cartSubtotal, language),
@@ -476,15 +494,15 @@ fun BillingScreen(
                                 Button(
                                     onClick = { showCheckoutDialog = true },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.secondary,
-                                        contentColor = Color.White
+                                        containerColor = GoldShimmer,
+                                        contentColor = BillingCobaltDark
                                     ),
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.testTag("open_checkout_button")
                                 ) {
                                     Icon(Icons.Default.ShoppingCartCheckout, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.size(6.dp))
-                                    Text(language.pick("بل بنائیں", "Checkout"))
+                                    Text(language.pick("بل بنائیں", "Checkout"), fontWeight = FontWeight.ExtraBold)
                                 }
                             }
                         }

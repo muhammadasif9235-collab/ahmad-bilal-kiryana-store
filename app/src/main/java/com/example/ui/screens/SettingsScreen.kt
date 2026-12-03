@@ -5,10 +5,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,14 +23,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Bluetooth
@@ -40,8 +43,6 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Language
@@ -63,6 +64,7 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -86,6 +88,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auth.ShopSecurityVault
@@ -99,9 +102,15 @@ import com.example.services.ReceiptFormatter
 import com.example.ui.components.LegalDocumentTab
 import com.example.ui.components.LegalDocumentsDialog
 import com.example.ui.components.ShopLogoBadge
+import com.example.ui.theme.BillingCobalt
+import com.example.ui.theme.CharityForest
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldShimmer
+import com.example.ui.theme.KhataRoyalIndigo
+import com.example.ui.theme.OrderOceanSky
 import com.example.ui.theme.ProfitGreen
+import com.example.ui.theme.SettingsSlate
+import com.example.ui.theme.StockTerracotta
 import com.example.ui.theme.UdharCrimson
 import com.example.ui.theme.WarningAmber
 import java.io.File
@@ -169,77 +178,6 @@ private fun clearSavedShopPhoto(context: Context) {
         .apply()
 }
 
-@Composable
-private fun SettingsAccordionBar(
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    iconTint: Color = EmeraldPrimary,
-    expanded: Boolean,
-    onToggle: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(
-            width = if (expanded) 1.4.dp else 1.dp,
-            color = if (expanded) EmeraldPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
-        ),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggle() }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Surface(
-                    color = iconTint.copy(alpha = 0.12f),
-                    shape = CircleShape,
-                    modifier = Modifier.size(40.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(22.dp))
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
-                    )
-                }
-                Icon(
-                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = null,
-                    tint = EmeraldPrimary
-                )
-            }
-            AnimatedVisibility(visible = expanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    HorizontalDivider()
-                    content()
-                }
-            }
-        }
-    }
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
@@ -279,10 +217,8 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val isOwnerProfile = remember(context, userEmail) { isAppBuilderOwner(context, userEmail) }
 
-    var expandedBar by remember { mutableStateOf<String?>(null) }
-    fun toggleBar(key: String) {
-        expandedBar = if (expandedBar == key) null else key
-    }
+    // Focused sub-screen state so Settings Hub fits cleanly inside 1 mobile viewport without scrolling
+    var activeCategory by remember { mutableStateOf<String?>(null) }
 
     var customPhotoPath by remember { mutableStateOf(getSavedShopPhotoPath(context)) }
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -321,28 +257,24 @@ fun SettingsScreen(
             ibanInput = DonationCharityAccount.IBAN
             branchInput = DonationCharityAccount.BRANCH_NAME
             onSaveStoreProfile(
-                storeNameUrduInput,
-                storeNameEnglishInput,
-                addressUrduInput,
-                addressEnglishInput,
-                phoneInput,
-                DonationCharityAccount.BANK_NAME,
-                DonationCharityAccount.ACCOUNT_TITLE,
-                DonationCharityAccount.ACCOUNT_NUMBER,
-                DonationCharityAccount.IBAN,
-                DonationCharityAccount.BRANCH_NAME
+                storeNameUrduInput, storeNameEnglishInput, addressUrduInput, addressEnglishInput, phoneInput,
+                DonationCharityAccount.BANK_NAME, DonationCharityAccount.ACCOUNT_TITLE,
+                DonationCharityAccount.ACCOUNT_NUMBER, DonationCharityAccount.IBAN, DonationCharityAccount.BRANCH_NAME
             )
         }
     }
 
     var liveRatesEnabled by remember { mutableStateOf(isLiveRatesEnabled(context)) }
-    var marginInput by remember(settings.defaultMarginPercent) {
-        mutableStateOf(settings.defaultMarginPercent.toString())
-    }
+    var marginInput by remember(settings.defaultMarginPercent) { mutableStateOf(settings.defaultMarginPercent.toString()) }
 
     var isDetectingShopGps by remember { mutableStateOf(false) }
     var shopGpsError by remember { mutableStateOf<String?>(null) }
     var activeLegalTab by remember { mutableStateOf<LegalDocumentTab?>(null) }
+
+    val isGuest = remember { ShopSecurityVault.isGuestMode(context) }
+    var fingerprintEnabled by remember { mutableStateOf(ShopSecurityVault.isFingerprintLockEnabled(context)) }
+    var backupPinInput by remember { mutableStateOf(ShopSecurityVault.getBackupPin(context)) }
+    var securityNotice by remember { mutableStateOf<String?>(null) }
 
     fun detectAndSaveShopGps() {
         if (isDetectingShopGps) return
@@ -383,584 +315,502 @@ fun SettingsScreen(
             settings.bankName.trim().takeIf { it.isNotBlank() },
             settings.hblAccountTitle.trim().takeIf { it.isNotBlank() }
         )
-        if (parts.isEmpty()) {
-            language.pick("اختیاری: اپنا بینک اکاؤنٹ درج کریں", "Optional: Enter Your Bank Account")
-        } else {
-            parts.joinToString(" • ")
-        }
+        if (parts.isEmpty()) language.pick("بینک / RAAST سیٹنگ", "Bank / RAAST QR")
+        else parts.joinToString(" • ")
     }
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            modifier = Modifier
-                .widthIn(max = 720.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            item {
+    if (activeCategory != null) {
+        BackHandler { activeCategory = null }
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 720.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                val headerTitle = when (activeCategory) {
+                    "profile" -> language.pick("دکان کا پروفائل و GPS", "Shop Profile & GPS")
+                    "bank" -> language.pick("ذاتی بینک و RAAST QR", "Personal Bank & RAAST QR")
+                    "security" -> language.pick("سیکیورٹی، فنگر پرنٹ و PIN", "Security, Fingerprint & PIN")
+                    "printer" -> language.pick("58mm بلوٹوتھ پرنٹر", "58mm Bluetooth Printer")
+                    "cloud" -> language.pick("کلاؤڈ بیک اپ و گوگل", "Cloud Backup & Google")
+                    "market" -> language.pick("مارکیٹ ریٹ، منافع و زبان", "Market Rates, Margin & Language")
+                    else -> language.pick("راشن فنڈ و قانونی شرائط", "Ration Fund & Legal Policies")
+                }
+
+                SettingsDetailSubHeader(
+                    title = headerTitle,
+                    backLabel = language.pick("واپس", "Back"),
+                    onBack = { activeCategory = null }
+                )
+
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.2.dp, GoldShimmer),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(74.dp)
-                                .clip(CircleShape)
-                                .border(2.dp, GoldShimmer, CircleShape)
-                                .clickable {
-                                    photoPickerLauncher.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                    )
-                                }
-                        ) {
-                            ShopLogoBadge(
-                                resId = R.drawable.img_shop_logo,
-                                contentDescription = settings.storeNameEnglish,
-                                customPhotoPath = customPhotoPath,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = language.pick(settings.storeNameUrdu, settings.storeNameEnglish),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = EmeraldPrimary
-                            )
-                            Text(
-                                text = ShopSecurityVault.getRegisteredEmail(context).ifBlank {
-                                    userEmail ?: language.pick("مقامی دکان اکاؤنٹ", "Local Shop Account")
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        when (activeCategory) {
+                            "profile" -> {
+                                OutlinedTextField(value = storeNameUrduInput, onValueChange = { storeNameUrduInput = it }, label = { Text(language.pick("دکان کا نام (اردو)", "Shop Name (Urdu)")) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("settings_shop_name_urdu_input"))
+                                OutlinedTextField(value = storeNameEnglishInput, onValueChange = { storeNameEnglishInput = it }, label = { Text(language.pick("دکان کا نام (English)", "Shop Name (English)")) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("settings_shop_name_english_input"))
+                                OutlinedTextField(value = phoneInput, onValueChange = { phoneInput = it }, label = { Text(language.pick("فون / واٹس ایپ نمبر", "Phone / WhatsApp")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true, modifier = Modifier.fillMaxWidth().testTag("settings_shop_phone_input"))
+                                OutlinedTextField(value = addressUrduInput, onValueChange = { addressUrduInput = it }, label = { Text(language.pick("پتہ (اردو)", "Address (Urdu)")) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("settings_shop_address_urdu_input"))
+                                OutlinedTextField(value = addressEnglishInput, onValueChange = { addressEnglishInput = it }, label = { Text(language.pick("پتہ (English)", "Address (English)")) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("settings_shop_address_english_input"))
                                 FilledTonalButton(
                                     onClick = {
-                                        photoPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
+                                        if (LocationHelper.hasLocationPermission(context)) detectAndSaveShopGps()
+                                        else shopLocationPermissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
                                     },
-                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                    enabled = !isDetectingShopGps,
+                                    modifier = Modifier.fillMaxWidth().testTag("settings_detect_shop_gps_button")
                                 ) {
-                                    Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(15.dp))
-                                    Spacer(Modifier.size(4.dp))
-                                    Text(language.pick("تصویر تبدیل کریں", "Change Photo"), style = MaterialTheme.typography.labelSmall)
+                                    if (isDetectingShopGps) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                    else Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.size(6.dp))
+                                    Text(language.pick("GPS لوکیشن خودکار حاصل کریں", "Auto-Detect GPS Location"))
                                 }
-                                if (customPhotoPath != null) {
-                                    OutlinedButton(
+                                if (settings.shopLatitude != 0.0 || settings.shopLongitude != 0.0) {
+                                    val mapsUrl = LocationHelper.buildGoogleMapsUrl(settings.shopLatitude, settings.shopLongitude)
+                                    Text(
+                                        text = String.format(Locale.US, "GPS: %.5f, %.5f", settings.shopLatitude, settings.shopLongitude),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ProfitGreen,
+                                        modifier = Modifier.clickable {
+                                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(mapsUrl)).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) }
+                                        }
+                                    )
+                                }
+                                if (shopGpsError != null) Text(shopGpsError!!, style = MaterialTheme.typography.labelSmall, color = UdharCrimson)
+                                Button(
+                                    onClick = {
+                                        onSaveStoreProfile(storeNameUrduInput, storeNameEnglishInput, addressUrduInput, addressEnglishInput, phoneInput, bankNameInput, accountTitleInput, accountNumberInput, ibanInput, branchInput)
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_save_profile_button")
+                                ) {
+                                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.size(6.dp))
+                                    Text(language.pick("پروفائل محفوظ کریں", "Save Profile"))
+                                }
+                            }
+
+                            "bank" -> {
+                                Text(
+                                    text = language.pick("یہ خانے مکمل طور پر اختیاری ہیں — اپنا ذاتی بینک اکاؤنٹ درج کریں یا خالی چھوڑ دیں۔", "These fields are optional — enter your personal bank details or leave blank."),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    QUICK_PAKISTAN_BANKS.forEach { bank ->
+                                        FilterChip(selected = bankNameInput.equals(bank, ignoreCase = true), onClick = { bankNameInput = bank }, label = { Text(bank, style = MaterialTheme.typography.labelSmall) })
+                                    }
+                                }
+                                OutlinedTextField(value = bankNameInput, onValueChange = { bankNameInput = it }, label = { Text(language.pick("بینک کا نام (اختیاری)", "Bank Name (Optional)")) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("settings_bank_name_input"))
+                                OutlinedTextField(value = accountTitleInput, onValueChange = { accountTitleInput = it }, label = { Text(language.pick("اکاؤنٹ ہولڈر کا نام (اختیاری)", "Account Title (Optional)")) }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("settings_bank_title_input"))
+                                OutlinedTextField(value = ibanInput, onValueChange = { ibanInput = it.uppercase().replace(" ", "") }, label = { Text(language.pick("ذاتی IBAN (اختیاری)", "Personal IBAN (Optional)")) }, keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters), singleLine = true, modifier = Modifier.fillMaxWidth().testTag("settings_bank_iban_input"))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(value = accountNumberInput, onValueChange = { accountNumberInput = it }, label = { Text(language.pick("اکاؤنٹ نمبر", "Account #")) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true, modifier = Modifier.weight(1f).testTag("settings_bank_account_input"))
+                                    OutlinedTextField(value = branchInput, onValueChange = { branchInput = it }, label = { Text(language.pick("برانچ", "Branch")) }, singleLine = true, modifier = Modifier.weight(1f).testTag("settings_bank_branch_input"))
+                                }
+                                Button(
+                                    onClick = {
+                                        onSaveStoreProfile(storeNameUrduInput, storeNameEnglishInput, addressUrduInput, addressEnglishInput, phoneInput, bankNameInput, accountTitleInput, accountNumberInput, ibanInput, branchInput)
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                ) {
+                                    Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.size(6.dp))
+                                    Text(language.pick("بینک تفصیل محفوظ کریں", "Save Bank Details"))
+                                }
+                            }
+
+                            "security" -> {
+                                Text(
+                                    text = language.pick("حساس ڈیٹا کے لیے AES-256 + Android Keystore انکرپشن والٹ فعال ہے۔", "AES-256 + Android Keystore encryption vault is active for protected records."),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ProfitGreen
+                                )
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = if (isGuest) language.pick("گیسٹ موڈ میں بند ہے", "Locked in Guest Mode") else language.pick("ایپ کھولتے وقت فنگر پرنٹ مانگیں", "Require fingerprint on app launch"),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Switch(
+                                        checked = fingerprintEnabled && !isGuest,
+                                        enabled = !isGuest,
+                                        onCheckedChange = { wantEnable ->
+                                            if (wantEnable) {
+                                                if (ShopSecurityVault.canUseBiometric(context)) {
+                                                    ShopSecurityVault.launchBiometricPrompt(
+                                                        context = context,
+                                                        title = language.pick("فنگر پرنٹ تصدیق", "Verify Fingerprint"),
+                                                        subtitle = language.pick("لاک فعال کرنے کے لیے انگلی لگائیں", "Touch sensor to enable lock"),
+                                                        negativeButtonText = language.pick("منسوخ", "Cancel"),
+                                                        onSuccess = {
+                                                            fingerprintEnabled = true
+                                                            ShopSecurityVault.setFingerprintLockEnabled(context, true)
+                                                            securityNotice = language.pick("فنگر پرنٹ لاک آن ہو گیا!", "Fingerprint Lock enabled!")
+                                                        },
+                                                        onError = { securityNotice = it }
+                                                    )
+                                                } else {
+                                                    fingerprintEnabled = true
+                                                    ShopSecurityVault.setFingerprintLockEnabled(context, true)
+                                                    securityNotice = language.pick("ایپ لاک آن ہو گیا!", "App Lock enabled!")
+                                                }
+                                            } else {
+                                                fingerprintEnabled = false
+                                                ShopSecurityVault.setFingerprintLockEnabled(context, false)
+                                                securityNotice = language.pick("فنگر پرنٹ لاک بند کر دیا گیا۔", "Fingerprint Lock disabled.")
+                                            }
+                                        }
+                                    )
+                                }
+                                if (!isGuest) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        OutlinedTextField(
+                                            value = backupPinInput,
+                                            onValueChange = { backupPinInput = it.filter { c -> c.isDigit() }.take(4) },
+                                            label = { Text(language.pick("4 ہندسوں کا PIN", "4-Digit PIN")) },
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                            singleLine = true,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Button(onClick = {
+                                            if (backupPinInput.length == 4) {
+                                                ShopSecurityVault.setBackupPin(context, backupPinInput)
+                                                securityNotice = language.pick("PIN محفوظ ہو گیا!", "PIN saved!")
+                                            }
+                                        }) { Text(language.pick("محفوظ", "Save")) }
+                                    }
+                                }
+                                if (securityNotice != null) Text(securityNotice!!, style = MaterialTheme.typography.labelSmall, color = ProfitGreen)
+                            }
+
+                            "printer" -> {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
                                         onClick = {
-                                            clearSavedShopPhoto(context)
-                                            customPhotoPath = null
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                                                btPermissionLauncher.launch(arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN))
+                                            } else onRefreshPairedPrinters()
                                         },
-                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                                        modifier = Modifier.weight(1f).testTag("settings_scan_bluetooth_button")
                                     ) {
-                                        Text(language.pick("لوگو بحال", "Reset Logo"), style = MaterialTheme.typography.labelSmall)
+                                        Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.size(4.dp))
+                                        Text(language.pick("پرنٹر تلاش", "Find Printers"))
+                                    }
+                                    OutlinedButton(
+                                        onClick = onTestBluetoothPrint,
+                                        enabled = settings.selectedPrinterAddress.isNotBlank(),
+                                        modifier = Modifier.weight(1f).testTag("settings_test_print_button")
+                                    ) { Text(language.pick("ٹیسٹ پرنٹ", "Test Print")) }
+                                }
+                                pairedPrinters.forEach { printer ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().clickable { onSelectBluetoothPrinter(printer) }.padding(vertical = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text("${printer.name} (${printer.address})", style = MaterialTheme.typography.bodySmall)
+                                        if (printer.address == settings.selectedPrinterAddress) {
+                                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ProfitGreen)
+                                        }
                                     }
                                 }
                             }
-                        }
-                    }
-                }
-            }
 
-            item {
-                FilledTonalButton(
-                    onClick = onOpenBusinessSetup,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = EmeraldPrimary.copy(alpha = 0.12f),
-                        contentColor = EmeraldPrimary
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Default.Category, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        text = language.pick(
-                            "کاروبار کی قسم تبدیل کریں / تیار سامان لوڈ کریں (15+ کاروبار)",
-                            "Select Business Type / Load Ready-Made Items (15+ Businesses)"
-                        ),
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            item {
-                SettingsAccordionBar(
-                    title = language.pick("1. دکان کا پروفائل، فون اور GPS پتہ", "1. Shop Profile, Phone & GPS Address"),
-                    subtitle = language.pick("دکان کا نام، واٹس ایپ نمبر اور لوکیشن", "Store name, phone & location"),
-                    icon = Icons.Default.Store,
-                    expanded = expandedBar == "profile",
-                    onToggle = { toggleBar("profile") }
-                ) {
-                    OutlinedTextField(
-                        value = storeNameUrduInput,
-                        onValueChange = { storeNameUrduInput = it },
-                        label = { Text(language.pick("دکان کا نام (اردو)", "Shop Name (Urdu)")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_shop_name_urdu_input")
-                    )
-                    OutlinedTextField(
-                        value = storeNameEnglishInput,
-                        onValueChange = { storeNameEnglishInput = it },
-                        label = { Text(language.pick("دکان کا نام (English)", "Shop Name (English)")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_shop_name_english_input")
-                    )
-                    OutlinedTextField(
-                        value = phoneInput,
-                        onValueChange = { phoneInput = it },
-                        label = { Text(language.pick("فون / واٹس ایپ نمبر", "Phone / WhatsApp")) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_shop_phone_input")
-                    )
-                    OutlinedTextField(
-                        value = addressUrduInput,
-                        onValueChange = { addressUrduInput = it },
-                        label = { Text(language.pick("پتہ (اردو)", "Address (Urdu)")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_shop_address_urdu_input")
-                    )
-                    OutlinedTextField(
-                        value = addressEnglishInput,
-                        onValueChange = { addressEnglishInput = it },
-                        label = { Text(language.pick("پتہ (English)", "Address (English)")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_shop_address_english_input")
-                    )
-                    FilledTonalButton(
-                        onClick = {
-                            if (LocationHelper.hasLocationPermission(context)) detectAndSaveShopGps()
-                            else shopLocationPermissionLauncher.launch(
-                                arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
-                            )
-                        },
-                        enabled = !isDetectingShopGps,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_detect_shop_gps_button")
-                    ) {
-                        if (isDetectingShopGps) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        else Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(language.pick("GPS لوکیشن خودکار حاصل کریں", "Auto-Detect GPS Location"))
-                    }
-                    if (settings.shopLatitude != 0.0 || settings.shopLongitude != 0.0) {
-                        val mapsUrl = LocationHelper.buildGoogleMapsUrl(settings.shopLatitude, settings.shopLongitude)
-                        Text(
-                            text = String.format(Locale.US, "GPS: %.5f, %.5f", settings.shopLatitude, settings.shopLongitude),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ProfitGreen,
-                            modifier = Modifier.clickable {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(mapsUrl)).apply {
-                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    })
-                                }
-                            }
-                        )
-                    }
-                    if (shopGpsError != null) {
-                        Text(shopGpsError!!, style = MaterialTheme.typography.labelSmall, color = UdharCrimson)
-                    }
-                    Button(
-                        onClick = {
-                            onSaveStoreProfile(
-                                storeNameUrduInput, storeNameEnglishInput, addressUrduInput, addressEnglishInput,
-                                phoneInput, bankNameInput, accountTitleInput, accountNumberInput, ibanInput, branchInput
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth().testTag("settings_save_profile_button")
-                    ) {
-                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(language.pick("پروفائل محفوظ کریں", "Save Profile"))
-                    }
-                }
-            }
-
-            item {
-                SettingsAccordionBar(
-                    title = language.pick("2. ذاتی بینک اکاؤنٹ اور RAAST QR", "2. Personal Bank & Sales RAAST QR"),
-                    subtitle = personalBankSubtitle,
-                    icon = Icons.Default.AccountBalance,
-                    iconTint = ProfitGreen,
-                    expanded = expandedBar == "bank",
-                    onToggle = { toggleBar("bank") }
-                ) {
-                    Text(
-                        text = language.pick(
-                            "یہ خانے مکمل طور پر اختیاری ہیں — اگر آپ اپنا بینک اکاؤنٹ رکھنا چاہیں تو خود درج کریں، ورنہ خالی چھوڑ دیں۔",
-                            "These fields are optional — enter your own bank details if you want, or leave them blank."
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        QUICK_PAKISTAN_BANKS.forEach { bank ->
-                            FilterChip(
-                                selected = bankNameInput.equals(bank, ignoreCase = true),
-                                onClick = { bankNameInput = bank },
-                                label = { Text(bank, style = MaterialTheme.typography.labelSmall) }
-                            )
-                        }
-                    }
-                    OutlinedTextField(
-                        value = bankNameInput,
-                        onValueChange = { bankNameInput = it },
-                        label = { Text(language.pick("بینک کا نام (اختیاری)", "Bank Name (Optional)")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_bank_name_input")
-                    )
-                    OutlinedTextField(
-                        value = accountTitleInput,
-                        onValueChange = { accountTitleInput = it },
-                        label = { Text(language.pick("اکاؤنٹ ہولڈر کا نام (اختیاری)", "Account Title (Optional)")) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_bank_title_input")
-                    )
-                    OutlinedTextField(
-                        value = ibanInput,
-                        onValueChange = { ibanInput = it.uppercase().replace(" ", "") },
-                        label = { Text(language.pick("ذاتی IBAN (اختیاری)", "Personal IBAN (Optional)")) },
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("settings_bank_iban_input")
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = accountNumberInput,
-                            onValueChange = { accountNumberInput = it },
-                            label = { Text(language.pick("اکاؤنٹ نمبر (اختیاری)", "Account # (Optional)")) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("settings_bank_account_input")
-                        )
-                        OutlinedTextField(
-                            value = branchInput,
-                            onValueChange = { branchInput = it },
-                            label = { Text(language.pick("برانچ (اختیاری)", "Branch (Optional)")) },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f).testTag("settings_bank_branch_input")
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            onSaveStoreProfile(
-                                storeNameUrduInput, storeNameEnglishInput, addressUrduInput, addressEnglishInput,
-                                phoneInput, bankNameInput, accountTitleInput, accountNumberInput, ibanInput, branchInput
-                            )
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(language.pick("بینک تفصیل محفوظ کریں", "Save Bank Details"))
-                    }
-                }
-            }
-
-            item {
-                val isGuest = remember { ShopSecurityVault.isGuestMode(context) }
-                var fingerprintEnabled by remember { mutableStateOf(ShopSecurityVault.isFingerprintLockEnabled(context)) }
-                var backupPinInput by remember { mutableStateOf(ShopSecurityVault.getBackupPin(context)) }
-                var securityNotice by remember { mutableStateOf<String?>(null) }
-
-                SettingsAccordionBar(
-                    title = language.pick("3. AES-256 انکرپشن، فنگر پرنٹ اور PIN", "3. AES-256 Encryption, Biometrics & PIN"),
-                    subtitle = language.pick("AES-256 Keystore محفوظ • ", "AES-256 Keystore Active • ") +
-                        if (fingerprintEnabled && !isGuest) language.pick("لاک فعال (ON)", "Lock ON")
-                        else language.pick("لاک بند (OFF)", "Lock OFF"),
-                    icon = Icons.Default.Fingerprint,
-                    expanded = expandedBar == "security",
-                    onToggle = { toggleBar("security") }
-                ) {
-                    Text(
-                        text = language.pick(
-                            "حساس ڈیٹا کے لیے AES-256 + Android Keystore انکرپشن والٹ فعال ہے۔ کوئی بھی سیکیورٹی 100% مطلق نہیں ہوتی، تاہم ڈیٹا کو مضبوط انکرپٹڈ شکل میں محفوظ رکھا جاتا ہے۔",
-                            "AES-256 + Android Keystore encryption vault is active for protected data. No security is 100% absolute, but data is stored in encrypted form."
-                        ),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ProfitGreen
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = if (isGuest) language.pick("گیسٹ موڈ میں بند ہے", "Locked in Guest Mode")
-                            else language.pick("ایپ کھولتے وقت فنگر پرنٹ مانگیں", "Require fingerprint on app launch"),
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Switch(
-                            checked = fingerprintEnabled && !isGuest,
-                            enabled = !isGuest,
-                            onCheckedChange = { wantEnable ->
-                                if (wantEnable) {
-                                    if (ShopSecurityVault.canUseBiometric(context)) {
-                                        ShopSecurityVault.launchBiometricPrompt(
-                                            context = context,
-                                            title = language.pick("فنگر پرنٹ تصدیق", "Verify Fingerprint"),
-                                            subtitle = language.pick("لاک فعال کرنے کے لیے انگلی لگائیں", "Touch sensor to enable lock"),
-                                            negativeButtonText = language.pick("منسوخ", "Cancel"),
-                                            onSuccess = {
-                                                fingerprintEnabled = true
-                                                ShopSecurityVault.setFingerprintLockEnabled(context, true)
-                                                securityNotice = language.pick("فنگر پرنٹ لاک آن ہو گیا!", "Fingerprint Lock enabled!")
-                                            },
-                                            onError = { securityNotice = it }
+                            "cloud" -> {
+                                val isGoogleConnected = !userEmail.isNullOrBlank()
+                                Text(
+                                    text = userEmail ?: language.pick("لوکل فون اسٹوریج فعال", "Local Phone Storage Active"),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (isGoogleConnected) {
+                                    if (settings.lastCloudBackupEpochMs > 0L) {
+                                        Text(
+                                            text = "${language.pick("آخری بیک اپ", "Last Backup")}: ${ReceiptFormatter.formatDateTime(settings.lastCloudBackupEpochMs)}",
+                                            style = MaterialTheme.typography.labelSmall
                                         )
-                                    } else {
-                                        fingerprintEnabled = true
-                                        ShopSecurityVault.setFingerprintLockEnabled(context, true)
-                                        securityNotice = language.pick("ایپ لاک آن ہو گیا!", "App Lock enabled!")
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Button(onClick = onBackupToCloudNow, modifier = Modifier.weight(1f).testTag("settings_cloud_sync_button")) {
+                                            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.size(4.dp))
+                                            Text(language.pick("بیک اپ", "Backup"))
+                                        }
+                                        OutlinedButton(onClick = onRestoreFromCloudNow, modifier = Modifier.weight(1f).testTag("settings_cloud_restore_button")) {
+                                            Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.size(4.dp))
+                                            Text(language.pick("ری اسٹور", "Restore"))
+                                        }
                                     }
                                 } else {
-                                    fingerprintEnabled = false
-                                    ShopSecurityVault.setFingerprintLockEnabled(context, false)
-                                    securityNotice = language.pick("فنگر پرنٹ لاک بند کر دیا گیا۔", "Fingerprint Lock disabled.")
+                                    Button(onClick = onConnectGoogleAccount, modifier = Modifier.fillMaxWidth().testTag("settings_connect_google_button")) {
+                                        Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.size(6.dp))
+                                        Text(language.pick("گوگل اکاؤنٹ منسلک کریں", "Connect Google Account"))
+                                    }
                                 }
                             }
-                        )
+
+                            "market" -> {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(language.pick("لائیو ریٹس اپڈیٹ (آن / آف)", "Live Market Rate Updates (ON / OFF)"), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                                        Text(
+                                            text = if (liveRatesEnabled) language.pick("آن: علاقائی منڈی ریٹس فعال", "ON: Receiving live regional updates") else language.pick("آف: مینول موڈ فعال", "OFF: Manual mode active"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = liveRatesEnabled,
+                                        onCheckedChange = { enabled ->
+                                            liveRatesEnabled = enabled
+                                            setLiveRatesEnabled(context, enabled)
+                                            if (enabled) onSyncGujratRates()
+                                        },
+                                        modifier = Modifier.testTag("settings_live_rates_switch")
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedTextField(
+                                        value = marginInput,
+                                        onValueChange = { marginInput = it.filter { c -> c.isDigit() || c == '.' } },
+                                        label = { Text(language.pick("خودکار منافع (%)", "Auto Margin (%)")) },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    FilledTonalButton(onClick = { marginInput.toDoubleOrNull()?.let(onUpdateDefaultMargin) }) {
+                                        Text(language.pick("محفوظ", "Save"))
+                                    }
+                                }
+                                Button(onClick = onToggleLanguage, modifier = Modifier.fillMaxWidth().height(48.dp).testTag("settings_language_toggle_button")) {
+                                    Text(if (language == AppLanguage.URDU) "Switch to English (LTR)" else "اردو میں تبدیل کریں (RTL)")
+                                }
+                            }
+
+                            "legal" -> {
+                                FilledTonalButton(onClick = onOpenRationFund, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                                    Icon(Icons.Default.VolunteerActivism, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.size(6.dp))
+                                    Text(language.pick("راشن امداد فنڈ (HBL) کھولیں", "Open Ration Charity Fund (HBL)"))
+                                }
+                                HorizontalDivider()
+                                Text(language.pick("قانونی دستاویزات", "Legal Documents"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FilledTonalButton(
+                                        onClick = { activeLegalTab = LegalDocumentTab.PRIVACY_POLICY },
+                                        modifier = Modifier.weight(1f).testTag("settings_privacy_policy_button")
+                                    ) {
+                                        Icon(Icons.Default.Policy, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.size(4.dp))
+                                        Text(language.pick("پرائیویسی", "Privacy"))
+                                    }
+                                    OutlinedButton(
+                                        onClick = { activeLegalTab = LegalDocumentTab.TERMS_AND_CONDITIONS },
+                                        modifier = Modifier.weight(1f).testTag("settings_terms_conditions_button")
+                                    ) {
+                                        Icon(Icons.Default.Gavel, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.size(4.dp))
+                                        Text(language.pick("شرائط و ضوابط", "Terms"))
+                                    }
+                                }
+                            }
+                        }
                     }
-                    if (!isGuest) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(
-                                value = backupPinInput,
-                                onValueChange = { backupPinInput = it.filter { c -> c.isDigit() }.take(4) },
-                                label = { Text(language.pick("4 ہندسوں کا PIN", "4-Digit PIN")) },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                                singleLine = true,
+                }
+            }
+        }
+    } else {
+        // Single-Viewport Settings Hub (Zero Outer Vertical Scroll)
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 720.dp)
+                    .fillMaxSize()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Compact Profile Card
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.2.dp, GoldShimmer),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(62.dp)
+                                    .clip(CircleShape)
+                                    .border(2.dp, GoldShimmer, CircleShape)
+                                    .clickable { photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+                            ) {
+                                ShopLogoBadge(
+                                    resId = R.drawable.img_shop_logo,
+                                    contentDescription = settings.storeNameEnglish,
+                                    customPhotoPath = customPhotoPath,
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = language.pick(settings.storeNameUrdu, settings.storeNameEnglish),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = EmeraldPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = ShopSecurityVault.getRegisteredEmail(context).ifBlank { userEmail ?: language.pick("مقامی دکان اکاؤنٹ", "Local Shop Account") },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FilledTonalButton(
+                                        onClick = { photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(13.dp))
+                                        Spacer(Modifier.size(4.dp))
+                                        Text(language.pick("تصویر", "Photo"), style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    if (customPhotoPath != null) {
+                                        OutlinedButton(
+                                            onClick = { clearSavedShopPhoto(context); customPhotoPath = null },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                        ) { Text(language.pick("بحال", "Reset"), style = MaterialTheme.typography.labelSmall) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Business Type Quick Switch
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.2.dp, EmeraldPrimary.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth().clickable { onOpenBusinessSetup() }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.Category, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(20.dp))
+                            Text(
+                                text = language.pick("کاروبار کی قسم تبدیل کریں (15+ کاروبار)", "Business Type & Ready-Made Items (15+)"),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    // 2x3 High-Contrast Category Cards Grid
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SettingsCategoryTile(
+                                title = language.pick("پروفائل و GPS", "Profile & GPS"),
+                                subtitle = settings.shopPhone.ifBlank { language.pick("فون اور پتہ", "Name & address") },
+                                icon = Icons.Default.Store,
+                                accent = EmeraldPrimary,
+                                onClick = { activeCategory = "profile" },
                                 modifier = Modifier.weight(1f)
                             )
-                            FilledTonalButton(onClick = {
-                                if (backupPinInput.length == 4) {
-                                    ShopSecurityVault.setBackupPin(context, backupPinInput)
-                                    securityNotice = language.pick("PIN محفوظ ہو گیا!", "PIN saved!")
-                                }
-                            }) {
-                                Text(language.pick("محفوظ", "Save"))
-                            }
-                        }
-                    }
-                    if (securityNotice != null) {
-                        Text(securityNotice!!, style = MaterialTheme.typography.labelSmall, color = ProfitGreen)
-                    }
-                }
-            }
-
-            item {
-                SettingsAccordionBar(
-                    title = language.pick("4. 58mm بلوٹوتھ تھرمل پرنٹر", "4. 58mm Bluetooth Thermal Printer"),
-                    subtitle = settings.selectedPrinterName.ifBlank { language.pick("کوئی پرنٹر منتخب نہیں", "No printer selected") },
-                    icon = Icons.Default.Print,
-                    expanded = expandedBar == "printer",
-                    onToggle = { toggleBar("printer") }
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                                    btPermissionLauncher.launch(
-                                        arrayOf(Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN)
-                                    )
-                                } else onRefreshPairedPrinters()
-                            },
-                            modifier = Modifier.weight(1f).testTag("settings_scan_bluetooth_button")
-                        ) {
-                            Icon(Icons.Default.Bluetooth, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.size(4.dp))
-                            Text(language.pick("پرنٹر تلاش", "Find Printers"))
-                        }
-                        OutlinedButton(
-                            onClick = onTestBluetoothPrint,
-                            enabled = settings.selectedPrinterAddress.isNotBlank(),
-                            modifier = Modifier.weight(1f).testTag("settings_test_print_button")
-                        ) {
-                            Text(language.pick("ٹیسٹ پرنٹ", "Test Print"))
-                        }
-                    }
-                    pairedPrinters.forEach { printer ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelectBluetoothPrinter(printer) }
-                                .padding(vertical = 6.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("${printer.name} (${printer.address})", style = MaterialTheme.typography.bodySmall)
-                            if (printer.address == settings.selectedPrinterAddress) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ProfitGreen)
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
-                val isGoogleConnected = !userEmail.isNullOrBlank()
-                SettingsAccordionBar(
-                    title = language.pick("5. کلاؤڈ بیک اپ اور گوگل اکاؤنٹ", "5. Cloud Backup & Google Account"),
-                    subtitle = userEmail ?: language.pick("لوکل فون اسٹوریج فعال", "Local Phone Storage Active"),
-                    icon = if (isGoogleConnected && isOnline) Icons.Default.CloudDone else Icons.Default.PhoneAndroid,
-                    iconTint = if (isGoogleConnected && !isOnline) WarningAmber else ProfitGreen,
-                    expanded = expandedBar == "cloud",
-                    onToggle = { toggleBar("cloud") }
-                ) {
-                    if (isGoogleConnected) {
-                        if (settings.lastCloudBackupEpochMs > 0L) {
-                            Text(
-                                text = "${language.pick("آخری بیک اپ", "Last Backup")}: ${ReceiptFormatter.formatDateTime(settings.lastCloudBackupEpochMs)}",
-                                style = MaterialTheme.typography.labelSmall
+                            SettingsCategoryTile(
+                                title = language.pick("بینک و QR", "Bank & QR"),
+                                subtitle = personalBankSubtitle,
+                                icon = Icons.Default.AccountBalance,
+                                accent = ProfitGreen,
+                                onClick = { activeCategory = "bank" },
+                                modifier = Modifier.weight(1f)
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = onBackupToCloudNow, modifier = Modifier.weight(1f).testTag("settings_cloud_sync_button")) {
-                                Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.size(4.dp))
-                                Text(language.pick("بیک اپ", "Backup"))
-                            }
-                            OutlinedButton(onClick = onRestoreFromCloudNow, modifier = Modifier.weight(1f).testTag("settings_cloud_restore_button")) {
-                                Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.size(4.dp))
-                                Text(language.pick("ری اسٹور", "Restore"))
-                            }
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SettingsCategoryTile(
+                                title = language.pick("سیکیورٹی / PIN", "Security / PIN"),
+                                subtitle = if (fingerprintEnabled && !isGuest) language.pick("فنگرپرنٹ ON", "Lock ON") else language.pick("AES-256 والٹ", "Vault Active"),
+                                icon = Icons.Default.Fingerprint,
+                                accent = KhataRoyalIndigo,
+                                onClick = { activeCategory = "security" },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SettingsCategoryTile(
+                                title = language.pick("بلوٹوتھ پرنٹر", "Thermal Printer"),
+                                subtitle = settings.selectedPrinterName.ifBlank { language.pick("58mm پرنٹر", "Select printer") },
+                                icon = Icons.Default.Print,
+                                accent = BillingCobalt,
+                                onClick = { activeCategory = "printer" },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
-                    } else {
-                        FilledTonalButton(onClick = onConnectGoogleAccount, modifier = Modifier.fillMaxWidth().testTag("settings_connect_google_button")) {
-                            Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.size(6.dp))
-                            Text(language.pick("گوگل اکاؤنٹ منسلک کریں", "Connect Google Account"))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SettingsCategoryTile(
+                                title = language.pick("کلاؤڈ بیک اپ", "Cloud Backup"),
+                                subtitle = if (!userEmail.isNullOrBlank()) language.pick("منسلک • آن لائن", "Google Connected") else language.pick("لوکل فون", "Local Phone"),
+                                icon = if (!userEmail.isNullOrBlank() && isOnline) Icons.Default.CloudDone else Icons.Default.PhoneAndroid,
+                                accent = OrderOceanSky,
+                                onClick = { activeCategory = "cloud" },
+                                modifier = Modifier.weight(1f)
+                            )
+                            SettingsCategoryTile(
+                                title = language.pick("ریٹس و زبان", "Rates & Lang"),
+                                subtitle = "${settings.defaultMarginPercent}% • ${if (language == AppLanguage.URDU) "اردو" else "English"}",
+                                icon = Icons.Default.Language,
+                                accent = StockTerracotta,
+                                onClick = { activeCategory = "market" },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
-            }
 
-            item {
-                SettingsAccordionBar(
-                    title = language.pick("6. مارکیٹ ریٹ، منافع اور زبان", "6. Market Rates, Margin & Language"),
-                    subtitle = "${settings.defaultMarginPercent}% • ${if (language == AppLanguage.URDU) "اردو (RTL)" else "English (LTR)"}",
-                    icon = Icons.Default.Language,
-                    expanded = expandedBar == "market",
-                    onToggle = { toggleBar("market") }
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                // Bottom Row: Charity Fund & Legal + Log Out
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = { activeCategory = "legal" },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = CharityForest),
+                        modifier = Modifier.weight(1f).height(48.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = language.pick(
-                                    "لائیو ریٹس اپڈیٹ (آن / آف)",
-                                    "Live Market Rate Updates (ON / OFF)"
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = if (liveRatesEnabled) {
-                                    language.pick("آن: علاقے کے مطابق لائیو اپڈیٹس آ رہی ہیں", "ON: Receiving live regional updates")
-                                } else {
-                                    language.pick("آف: مینول طریقے سے خود ریٹس/کام کریں", "OFF: Manual mode active")
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = liveRatesEnabled,
-                            onCheckedChange = { enabled ->
-                                liveRatesEnabled = enabled
-                                setLiveRatesEnabled(context, enabled)
-                                if (enabled) {
-                                    onSyncGujratRates()
-                                }
-                            },
-                            modifier = Modifier.testTag("settings_live_rates_switch")
-                        )
+                        Icon(Icons.Default.Policy, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text(language.pick("امداد و قوانین", "Fund & Legal"), maxLines = 1, fontWeight = FontWeight.Bold)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = marginInput,
-                            onValueChange = { marginInput = it.filter { c -> c.isDigit() || c == '.' } },
-                            label = { Text(language.pick("خودکار منافع (%)", "Auto Margin (%)")) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilledTonalButton(onClick = { marginInput.toDoubleOrNull()?.let(onUpdateDefaultMargin) }) {
-                            Text(language.pick("محفوظ", "Save"))
-                        }
+                    Button(
+                        onClick = onSignOut,
+                        colors = ButtonDefaults.buttonColors(containerColor = UdharCrimson, contentColor = Color.White),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(0.9f).height(48.dp).testTag("settings_sign_out_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text(language.pick("لاگ آؤٹ", "Log Out"), maxLines = 1, fontWeight = FontWeight.Bold)
                     }
-                    Button(onClick = onToggleLanguage, modifier = Modifier.fillMaxWidth().testTag("settings_language_toggle_button")) {
-                        Text(if (language == AppLanguage.URDU) "Switch to English (LTR)" else "اردو میں تبدیل کریں (RTL)")
-                    }
-                }
-            }
-
-            item {
-                SettingsAccordionBar(
-                    title = language.pick("7. راشن امداد فنڈ اور قانونی شرائط", "7. Ration Charity Fund & Legal Policies"),
-                    subtitle = "PECA 2016 • SBP RAAST • HBL Charity Fund",
-                    icon = Icons.Default.Policy,
-                    expanded = expandedBar == "legal",
-                    onToggle = { toggleBar("legal") }
-                ) {
-                    FilledTonalButton(onClick = onOpenRationFund, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.VolunteerActivism, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.size(6.dp))
-                        Text(language.pick("راشن امداد فنڈ (HBL) کھولیں", "Open Ration Charity Fund (HBL)"))
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
-                            onClick = { activeLegalTab = LegalDocumentTab.PRIVACY_POLICY },
-                            modifier = Modifier.weight(1f).testTag("settings_privacy_policy_button")
-                        ) {
-                            Icon(Icons.Default.Policy, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.size(4.dp))
-                            Text(language.pick("پرائیویسی", "Privacy"))
-                        }
-                        OutlinedButton(
-                            onClick = { activeLegalTab = LegalDocumentTab.TERMS_AND_CONDITIONS },
-                            modifier = Modifier.weight(1f).testTag("settings_terms_conditions_button")
-                        ) {
-                            Icon(Icons.Default.Gavel, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.size(4.dp))
-                            Text(language.pick("شرائط و ضوابط", "Terms"))
-                        }
-                    }
-                }
-            }
-
-            item {
-                OutlinedButton(
-                    onClick = onSignOut,
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = UdharCrimson),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("settings_sign_out_button")
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(8.dp))
-                    Text(language.pick("لاگ آؤٹ کریں (فون کا ڈیٹا محفوظ رہے گا)", "Log Out (Phone Data Stays Safe)"))
                 }
             }
         }
@@ -973,5 +823,63 @@ fun SettingsScreen(
             language = language,
             onDismiss = { activeLegalTab = null }
         )
+    }
+}
+
+@Composable
+private fun SettingsCategoryTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.clickable { onClick() },
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.2.dp, accent.copy(alpha = 0.45f)),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Surface(color = accent.copy(alpha = 0.14f), shape = CircleShape, modifier = Modifier.size(36.dp)) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(19.dp))
+                }
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsDetailSubHeader(
+    title: String,
+    backLabel: String,
+    onBack: () -> Unit
+) {
+    Surface(
+        color = SettingsSlate,
+        contentColor = Color.White,
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = backLabel, tint = Color.White)
+            }
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White)
+        }
     }
 }

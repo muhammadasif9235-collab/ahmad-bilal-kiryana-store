@@ -7,17 +7,23 @@ import android.location.LocationManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -408,14 +414,17 @@ object DailyMarketTickerManager {
     }
 }
 
-@Composable
+@androidx.compose.runtime.Composable
 fun LiveMarketRateTicker(
     language: AppLanguage,
     settings: ShopSettings,
     products: List<Product>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isLiveAutoSyncOn: Boolean = true,
+    onSyncRates: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    var showRatesBoardDialog by androidx.compose.runtime.remember { mutableStateOf(false) }
     var resolvedRegion by remember {
         mutableStateOf(
             ResolvedMarketRegion(
@@ -435,7 +444,8 @@ fun LiveMarketRateTicker(
         settings.shopAddressEnglish,
         settings.shopLatitude,
         settings.shopLongitude,
-        products.size
+        products.size,
+        isLiveAutoSyncOn
     ) {
         val (region, rates) = DailyMarketTickerManager.loadDailyRates(context, settings, products)
         resolvedRegion = region
@@ -482,23 +492,24 @@ fun LiveMarketRateTicker(
         tickerFeed.joinToString(separator = "     ✦     ") { item ->
             if (item.isShopPromo) {
                 language.pick(
-                    "★ ${item.nameUrdu} —${item.priceTextUrdu} ★",
-                    "★ ${item.nameEnglish} —${item.priceTextEnglish} ★"
+                    "★ ${item.nameUrdu} — ${item.priceTextUrdu} ★",
+                    "★ ${item.nameEnglish} — ${item.priceTextEnglish} ★"
                 )
             } else {
                 language.pick(
-                    "[${item.categoryUrdu}] ${item.nameUrdu}:${item.priceTextUrdu}",
-                    "[${item.categoryEnglish}] ${item.nameEnglish}:${item.priceTextEnglish}"
+                    "[${item.categoryUrdu}] ${item.nameUrdu}: ${item.priceTextUrdu}",
+                    "[${item.categoryEnglish}] ${item.nameEnglish}: ${item.priceTextEnglish}"
                 )
             }
         }
     }
 
     Surface(
-        color = Color(0xFF063729),
+        color = Color(0xFF04291F),
         modifier = modifier
             .fillMaxWidth()
-            .border(width = 0.8.dp, color = GoldShimmer.copy(alpha = 0.45f))
+            .border(width = 0.8.dp, color = Color(0xFFF59E0B).copy(alpha = 0.55f))
+            .clickable { showRatesBoardDialog = true }
     ) {
         Row(
             modifier = Modifier
@@ -509,8 +520,8 @@ fun LiveMarketRateTicker(
         ) {
             Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(SaffronSecondary)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (isLiveAutoSyncOn) Color(0xFFD97706) else Color(0xFF475569))
                     .padding(horizontal = 7.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -519,7 +530,7 @@ fun LiveMarketRateTicker(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(Color.White)
+                        .background(if (isLiveAutoSyncOn) Color(0xFF86EFAC) else Color.White)
                 )
                 Text(
                     text = language.pick(resolvedRegion.labelUrdu, resolvedRegion.labelEnglish),
@@ -543,10 +554,80 @@ fun LiveMarketRateTicker(
                     .basicMarquee(
                         iterations = Int.MAX_VALUE,
                         repeatDelayMillis = 0,
-                        initialDelayMillis = 400,
-                        velocity = 42.dp
+                        initialDelayMillis = 250,
+                        velocity = 44.dp
                     )
             )
         }
+    }
+
+    if (showRatesBoardDialog) {
+        AlertDialog(
+            onDismissRequest = { showRatesBoardDialog = false },
+            title = {
+                Text(
+                    text = language.pick(
+                        "آج کے ${resolvedRegion.labelUrdu} ریٹس",
+                        "Today's ${resolvedRegion.labelEnglish} Rates"
+                    ),
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(rawRates.size) { index ->
+                        val item = rawRates[index]
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = language.pick(item.nameUrdu, item.nameEnglish),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = language.pick(item.priceTextUrdu, item.priceTextEnglish),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (onSyncRates != null) {
+                    Button(
+                        onClick = {
+                            onSyncRates()
+                            showRatesBoardDialog = false
+                        }
+                    ) {
+                        Text(language.pick("ریٹس اپڈیٹ کریں", "Sync Rates"))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRatesBoardDialog = false }) {
+                    Text(language.pick("بند کریں", "Close"))
+                }
+            }
+        )
     }
 }

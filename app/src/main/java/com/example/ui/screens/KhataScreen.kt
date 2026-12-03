@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +47,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -57,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -77,6 +80,9 @@ import com.example.services.ReceiptFormatter
 import com.example.services.ReceiptPrintHelper
 import com.example.ui.components.LiveCalculatorAmountField
 import com.example.ui.components.LiveCalculatorEngine
+import com.example.ui.theme.GoldShimmer
+import com.example.ui.theme.KhataRoyalIndigo
+import com.example.ui.theme.KhataViolet
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.UdharCrimson
 import com.example.ui.theme.WarningAmber
@@ -143,11 +149,13 @@ fun KhataScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary)
+                border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.7f)),
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .background(Brush.horizontalGradient(listOf(KhataRoyalIndigo, KhataViolet)))
                         .padding(18.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -156,11 +164,12 @@ fun KhataScreen(
                         Text(
                             text = language.pick("کل بقایا ادھار (وصول طلب)", "Total Udhar Receivable"),
                             style = MaterialTheme.typography.labelLarge,
-                            color = Color.White.copy(alpha = 0.85f)
+                            color = Color.White.copy(alpha = 0.88f)
                         )
                         Text(
                             text = formatPkr(totalReceivable, language),
                             style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.ExtraBold,
                             color = Color.White
                         )
                     }
@@ -175,7 +184,8 @@ fun KhataScreen(
                             Text(
                                 text = "${customers.size}",
                                 style = MaterialTheme.typography.titleLarge,
-                                color = Color.White
+                                fontWeight = FontWeight.ExtraBold,
+                                color = GoldShimmer
                             )
                             Text(
                                 text = language.pick("کسٹمرز", "Customers"),
@@ -194,6 +204,11 @@ fun KhataScreen(
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surface,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                    focusedBorderColor = KhataRoyalIndigo
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("khata_search_input")

@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -18,14 +20,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AddShoppingCart
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.MenuBook
@@ -41,7 +49,9 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -62,6 +72,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -75,16 +86,19 @@ import com.example.data.Product
 import com.example.data.ShopSettings
 import com.example.i18n.AppLanguage
 import com.example.i18n.formatPkr
-import com.example.i18n.formatQty
 import com.example.i18n.pick
-import com.example.i18n.unitLabel
+import com.example.ui.components.AsyncBannerImage
 import com.example.ui.components.ShopLogoBadge
-import com.example.ui.theme.EmeraldBright
+import com.example.ui.theme.BillingCobalt
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.EmeraldPrimaryDark
 import com.example.ui.theme.GoldShimmer
+import com.example.ui.theme.KhataRoyalIndigo
+import com.example.ui.theme.OrderExpressOrange
 import com.example.ui.theme.ProfitGreen
+import com.example.ui.theme.RationImperialGreen
 import com.example.ui.theme.SaffronSecondary
+import com.example.ui.theme.StockTerracotta
 import com.example.ui.theme.UdharCrimson
 import com.example.ui.theme.WarningAmber
 import com.example.viewmodel.ShopAnalytics
@@ -95,6 +109,11 @@ import kotlinx.coroutines.delay
 
 private const val DASHBOARD_DEFAULT_SHOP_ADDRESS =
     "احمد بلال کریانہ سٹور محلہ محمد نگر ٹانڈہ تحصیل و ضلع گجرات پاکستان"
+
+private enum class HomeSubView {
+    OVERVIEW,
+    ANALYTICS
+}
 
 @Composable
 fun DashboardScreen(
@@ -121,9 +140,10 @@ fun DashboardScreen(
 ) {
     val context = LocalContext.current
     val customPhotoPath = remember { getSavedShopPhotoPath(context) }
+    var subView by remember { mutableStateOf(HomeSubView.OVERVIEW) }
 
     val rateUpdatePrefs = remember(context) {
-        context.applicationContext.getSharedPreferences("ahmad_bilal_profile_photo", android.content.Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences("ahmad_bilal_profile_photo", Context.MODE_PRIVATE)
     }
     var rateAutoUpdateOn by remember {
         mutableStateOf(rateUpdatePrefs.getBoolean("live_rates_auto_update_enabled", true))
@@ -137,10 +157,10 @@ fun DashboardScreen(
         }
     }
     val liveTimeText = remember(nowMillis) {
-        SimpleDateFormat("hh:mm:ss a", Locale.US).format(Date(nowMillis))
+        SimpleDateFormat("hh:mm a", Locale.US).format(Date(nowMillis))
     }
     val liveDateText = remember(nowMillis) {
-        SimpleDateFormat("EEE, dd MMM yyyy", Locale.US).format(Date(nowMillis))
+        SimpleDateFormat("EEE, dd MMM", Locale.US).format(Date(nowMillis))
     }
 
     val displayShopTitle = if (language == AppLanguage.URDU) {
@@ -154,35 +174,65 @@ fun DashboardScreen(
         settings.shopAddressEnglish.ifBlank { DASHBOARD_DEFAULT_SHOP_ADDRESS }
     }
 
+    if (subView == HomeSubView.ANALYTICS) {
+        BackHandler { subView = HomeSubView.OVERVIEW }
+        DashboardAnalyticsSubScreen(
+            language = language,
+            analytics = analytics,
+            recentOrders = recentOrders,
+            onBack = { subView = HomeSubView.OVERVIEW },
+            onOpenReceipt = onOpenReceipt,
+            onEditOrder = onEditOrder,
+            onDeleteOrder = onDeleteOrder
+        )
+        return
+    }
+
+    // Single-Viewport Executive Home Workspace (No Outer Vertical Scrolling Page)
     Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        LazyColumn(
+        Column(
             modifier = Modifier
-                .widthIn(max = 740.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .widthIn(max = 760.dp)
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // 1. Modern Executive Fintech Header with Live Clock & ON/OFF Rate Update Toggle
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.7f)),
-                    colors = CardDefaults.cardColors(containerColor = Color.Transparent)
-                ) {
+            // 1. Compact Executive Store Hero Banner with Bespoke Illustration + Clock + Rates Switch
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.7f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.Transparent)
+            ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    AsyncBannerImage(
+                        resId = R.drawable.img_home_banner_1796283673269,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color(0xE8042F26),
+                                        Color(0xCC064E3B),
+                                        Color(0x99065F46)
+                                    )
+                                )
+                            )
+                    )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(EmeraldPrimaryDark, EmeraldPrimary, EmeraldBright)
-                                )
-                            )
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -190,83 +240,40 @@ fun DashboardScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Surface(
-                                color = Color.Black.copy(alpha = 0.22f),
+                                color = Color.Black.copy(alpha = 0.35f),
                                 shape = RoundedCornerShape(50.dp),
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.24f))
+                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.25f))
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.CalendarToday,
-                                            contentDescription = null,
-                                            tint = GoldShimmer,
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Text(
-                                            text = liveDateText,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = Color.White,
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                    Text(text = "•", color = GoldShimmer, style = MaterialTheme.typography.labelSmall)
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.AccessTime,
-                                            contentDescription = null,
-                                            tint = Color(0xFF86EFAC),
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        Text(
-                                            text = liveTimeText,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = Color(0xFF86EFAC),
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
+                                    Icon(Icons.Default.CalendarToday, contentDescription = null, tint = GoldShimmer, modifier = Modifier.size(12.dp))
+                                    Text(liveDateText, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+                                    Text("•", color = GoldShimmer, style = MaterialTheme.typography.labelSmall)
+                                    Icon(Icons.Default.AccessTime, contentDescription = null, tint = Color(0xFF86EFAC), modifier = Modifier.size(12.dp))
+                                    Text(liveTimeText, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, color = Color(0xFF86EFAC), maxLines = 1)
                                 }
                             }
 
                             Surface(
-                                color = Color.Black.copy(alpha = 0.24f),
+                                color = Color.Black.copy(alpha = 0.35f),
                                 shape = RoundedCornerShape(50.dp),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (rateAutoUpdateOn) GoldShimmer else Color.White.copy(alpha = 0.35f)
-                                ),
+                                border = BorderStroke(1.dp, if (rateAutoUpdateOn) GoldShimmer else Color.White.copy(alpha = 0.3f)),
                                 modifier = Modifier.testTag("dashboard_rate_sync_chip")
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(start = 10.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.padding(start = 8.dp, end = 4.dp, top = 1.dp, bottom = 1.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = if (rateAutoUpdateOn) {
-                                            language.pick("ریٹ اپڈیٹ آن", "Rates ON")
-                                        } else {
-                                            language.pick("ریٹ اپڈیٹ آف", "Rates OFF")
-                                        },
+                                        text = if (rateAutoUpdateOn) language.pick("ریٹ آن", "Live") else language.pick("ریٹ آف", "Off"),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = if (rateAutoUpdateOn) GoldShimmer else Color.White,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        overflow = TextOverflow.Ellipsis
+                                        maxLines = 1
                                     )
                                     Switch(
                                         checked = rateAutoUpdateOn,
@@ -275,16 +282,13 @@ fun DashboardScreen(
                                             rateUpdatePrefs.edit()
                                                 .putBoolean("live_rates_auto_update_enabled", checked)
                                                 .apply()
-                                            if (checked) {
-                                                onSyncGujratRates()
-                                            }
+                                            if (checked) onSyncGujratRates()
                                         },
                                         colors = SwitchDefaults.colors(
                                             checkedThumbColor = EmeraldPrimaryDark,
                                             checkedTrackColor = GoldShimmer,
                                             uncheckedThumbColor = Color.White,
-                                            uncheckedTrackColor = Color.White.copy(alpha = 0.28f),
-                                            uncheckedBorderColor = Color.White.copy(alpha = 0.5f)
+                                            uncheckedTrackColor = Color.White.copy(alpha = 0.28f)
                                         )
                                     )
                                 }
@@ -294,17 +298,13 @@ fun DashboardScreen(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(64.dp)
+                                    .size(48.dp)
                                     .clip(CircleShape)
-                                    .border(
-                                        width = 2.dp,
-                                        brush = Brush.linearGradient(listOf(GoldShimmer, SaffronSecondary)),
-                                        shape = CircleShape
-                                    )
+                                    .border(2.dp, GoldShimmer, CircleShape)
                             ) {
                                 ShopLogoBadge(
                                     resId = R.drawable.img_shop_logo,
@@ -315,25 +315,22 @@ fun DashboardScreen(
                                         .clip(CircleShape)
                                 )
                             }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = displayShopTitle,
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontSize = if (language == AppLanguage.URDU) 22.sp else 19.sp,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = if (language == AppLanguage.URDU) 18.sp else 16.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     ),
                                     color = Color.White,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = displayShopAddress,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = GoldShimmer,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -342,389 +339,351 @@ fun DashboardScreen(
                 }
             }
 
-            // 2. Elevated Quick Action Dock
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            // 2. High-Contrast 4-Action Dock (Bright Crisp Buttons on Opaque Surface)
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.25f)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        QuickActionTile(
-                            icon = Icons.Default.AddShoppingCart,
-                            label = language.pick("نیا بل", "New Bill"),
-                            containerColor = EmeraldPrimary,
-                            contentColor = Color.White,
-                            modifier = Modifier.weight(1f).testTag("quick_new_bill_button"),
-                            onClick = onGoToBilling
-                        )
-                        QuickActionTile(
-                            icon = Icons.Default.QrCodeScanner,
-                            label = language.pick("بارکوڈ", "Scan"),
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.weight(1f).testTag("quick_scan_button"),
-                            onClick = onOpenBarcodeScanner
-                        )
-                        QuickActionTile(
-                            icon = Icons.Default.Inventory2,
-                            label = language.pick("اسٹاک", "Stock"),
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.weight(1f).testTag("quick_stock_button"),
-                            onClick = onGoToStock
-                        )
-                        QuickActionTile(
-                            icon = Icons.Default.AccountBalanceWallet,
-                            label = language.pick("ادھار", "Khata"),
-                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.weight(1f).testTag("quick_khata_button"),
-                            onClick = onGoToKhata
-                        )
-                    }
+                    QuickActionTile(
+                        icon = Icons.Default.AddShoppingCart,
+                        label = language.pick("نیا بل", "New Bill"),
+                        containerColor = BillingCobalt,
+                        contentColor = Color.White,
+                        modifier = Modifier.weight(1f).testTag("quick_new_bill_button"),
+                        onClick = onGoToBilling
+                    )
+                    QuickActionTile(
+                        icon = Icons.Default.QrCodeScanner,
+                        label = language.pick("بارکوڈ", "Scan"),
+                        containerColor = EmeraldPrimary,
+                        contentColor = Color.White,
+                        modifier = Modifier.weight(1f).testTag("quick_scan_button"),
+                        onClick = onOpenBarcodeScanner
+                    )
+                    QuickActionTile(
+                        icon = Icons.Default.Inventory2,
+                        label = language.pick("اسٹاک", "Stock"),
+                        containerColor = StockTerracotta,
+                        contentColor = Color.White,
+                        modifier = Modifier.weight(1f).testTag("quick_stock_button"),
+                        onClick = onGoToStock
+                    )
+                    QuickActionTile(
+                        icon = Icons.Default.AccountBalanceWallet,
+                        label = language.pick("کھاتہ", "Khata"),
+                        containerColor = KhataRoyalIndigo,
+                        contentColor = Color.White,
+                        modifier = Modifier.weight(1f).testTag("quick_khata_button"),
+                        onClick = onGoToKhata
+                    )
                 }
             }
 
-            // 2a. Daily Roznamcha & Customer WhatsApp Order Cards
-            item {
+            // 3. Operational Module Shortcuts (2x2 Grid filling available middle space cleanly)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Card(
+                    HomeModuleCard(
+                        title = language.pick("روزنامچہ", "Roznamcha"),
+                        subtitle = "${language.pick("آج کی بچت", "Today")}: ${formatPkr(todayManualCashNet, language)}",
+                        icon = Icons.Default.MenuBook,
+                        accentColor = ProfitGreen,
                         modifier = Modifier
                             .weight(1f)
-                            .clickable(onClick = onOpenRoznamcha)
+                            .fillMaxSize()
                             .testTag("dashboard_roznamcha_card"),
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, ProfitGreen.copy(alpha = 0.45f)),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(ProfitGreen.copy(alpha = 0.14f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.MenuBook, contentDescription = null, tint = ProfitGreen, modifier = Modifier.size(19.dp))
-                                }
-                                Text(
-                                    text = language.pick("روزنامچہ", "Roznamcha"),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Text(
-                                text = language.pick("دستی سیل و اخراجات", "Manual Cash In/Out"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = "${language.pick("آج کی بچت", "Today Net")}: ${formatPkr(todayManualCashNet, language)}",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = if (todayManualCashNet >= 0.0) ProfitGreen else UdharCrimson,
-                                maxLines = 1
-                            )
-                        }
-                    }
-
-                    Card(
+                        onClick = onOpenRoznamcha
+                    )
+                    HomeModuleCard(
+                        title = language.pick("آن لائن آرڈر", "Order Now"),
+                        subtitle = language.pick("واٹس ایپ + آٹو GPS", "WhatsApp + GPS"),
+                        icon = Icons.Default.LocalShipping,
+                        accentColor = OrderExpressOrange,
                         modifier = Modifier
                             .weight(1f)
-                            .clickable(onClick = onOpenCustomerOrder)
+                            .fillMaxSize()
                             .testTag("dashboard_customer_order_card"),
-                        shape = RoundedCornerShape(18.dp),
-                        border = BorderStroke(1.dp, SaffronSecondary.copy(alpha = 0.5f)),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(SaffronSecondary.copy(alpha = 0.16f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(Icons.Default.LocalShipping, contentDescription = null, tint = SaffronSecondary, modifier = Modifier.size(19.dp))
-                                }
-                                Text(
-                                    text = language.pick("سامان آرڈر", "Order Now"),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Text(
-                                text = language.pick("واٹس ایپ + آٹو GPS", "WhatsApp + Auto-GPS"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = language.pick("لوکیشن کے ساتھ آرڈر", "Live Maps Delivery"),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = SaffronSecondary,
-                                maxLines = 1
-                            )
-                        }
-                    }
+                        onClick = onOpenCustomerOrder
+                    )
                 }
-            }
 
-            // 2b. Compact Bills & Ration Charity Fund Summary Shortcut Bar
-            item {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Card(
+                    HomeModuleCard(
+                        title = language.pick("POS راشن کارڈ", "Ration Card"),
+                        subtitle = language.pick("$rationCardsServedCount کارڈ ریکارڈ", "$rationCardsServedCount cards logged"),
+                        icon = Icons.Default.CreditCard,
+                        accentColor = RationImperialGreen,
                         modifier = Modifier
                             .weight(1f)
-                            .clickable(onClick = onGoToBilling),
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.4f)),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.ReceiptLong, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(22.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = language.pick("تمام بل و رسیدیں", "All Bills & Receipts"),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = language.pick("${recentOrders.size} بل محفوظ", "${recentOrders.size} bills saved"),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-
-                    Card(
+                            .fillMaxSize(),
+                        onClick = onOpenMaryamRationCard
+                    )
+                    HomeModuleCard(
+                        title = language.pick("راشن امداد فنڈ", "Charity Fund"),
+                        subtitle = language.pick("HBL تصدیق شدہ فنڈ", "Verified HBL Fund"),
+                        icon = Icons.Default.VolunteerActivism,
+                        accentColor = SaffronSecondary,
                         modifier = Modifier
                             .weight(1f)
-                            .clickable(onClick = onOpenRationFund)
+                            .fillMaxSize()
                             .testTag("dashboard_ration_fund_card"),
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, SaffronSecondary.copy(alpha = 0.45f)),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(Icons.Default.VolunteerActivism, contentDescription = null, tint = SaffronSecondary, modifier = Modifier.size(22.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = language.pick("راشن امداد فنڈ", "Ration Charity"),
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = language.pick("مستحق خاندانوں کی مدد", "HBL Charity Fund"),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
+                        onClick = onOpenRationFund
+                    )
                 }
-            }
 
-            // 3. KPI Metric Grid (2x2)
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiCard(
-                            title = language.pick("آج کی فروخت", "Today's Sales"),
-                            value = formatPkr(analytics.todaySales, language),
-                            subtitle = language.pick(
-                                "کل: ${formatPkr(analytics.totalSalesAllTime, AppLanguage.URDU)}",
-                                "All-time: ${formatPkr(analytics.totalSalesAllTime, AppLanguage.ENGLISH)}"
-                            ),
-                            icon = Icons.Default.PointOfSale,
-                            accentColor = EmeraldPrimary,
-                            modifier = Modifier.weight(1f)
-                        )
-                        KpiCard(
-                            title = language.pick("آج کا منافع", "Today's Profit"),
-                            value = formatPkr(analytics.todayProfit, language),
-                            subtitle = language.pick(
-                                "کل منافع: ${formatPkr(analytics.totalProfitAllTime, AppLanguage.URDU)}",
-                                "Total: ${formatPkr(analytics.totalProfitAllTime, AppLanguage.ENGLISH)}"
-                            ),
-                            icon = Icons.AutoMirrored.Filled.TrendingUp,
-                            accentColor = ProfitGreen,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        KpiCard(
-                            title = language.pick("کل ادھار وصولی", "Total Udhar Due"),
-                            value = formatPkr(analytics.totalUdharReceivable, language),
-                            subtitle = language.pick("کسٹمر کھاتہ", "Customer Ledger"),
-                            icon = Icons.Default.AccountBalanceWallet,
-                            accentColor = UdharCrimson,
-                            modifier = Modifier.weight(1f).clickable(onClick = onGoToKhata)
-                        )
-                        KpiCard(
-                            title = language.pick("اسٹاک مالیت", "Stock Value"),
-                            value = formatPkr(analytics.totalInventoryValue, language),
-                            subtitle = language.pick(
-                                "کم اسٹاک: ${analytics.lowStockCount} اشیاء",
-                                "Low stock: ${analytics.lowStockCount} items"
-                            ),
-                            icon = Icons.Default.WarningAmber,
-                            accentColor = if (analytics.lowStockCount > 0) WarningAmber else EmeraldPrimary,
-                            modifier = Modifier.weight(1f).clickable(onClick = onGoToStock)
-                        )
-                    }
-                }
-            }
-
-            // 4. 7-Day Sales Analytics Graph
-            item {
-                val weekTotal = remember(analytics.dailySalesLast7Days) { analytics.dailySalesLast7Days.sumOf { it.second } }
-                val weekAvg = remember(weekTotal, analytics.dailySalesLast7Days) {
-                    weekTotal / analytics.dailySalesLast7Days.size.coerceAtLeast(1)
-                }
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                // 4. Compact 2x2 KPI Summary Row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = language.pick("گزشتہ 7 دنوں کی فروخت کا گراف", "Last 7 Days Sales Analytics"),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = language.pick(
-                                        "ہفتہ وار کل: ${formatPkr(weekTotal, AppLanguage.URDU)} • یومیہ اوسط: ${formatPkr(weekAvg, AppLanguage.URDU)}",
-                                        "7-Day Total: ${formatPkr(weekTotal, AppLanguage.ENGLISH)} • Avg/Day: ${formatPkr(weekAvg, AppLanguage.ENGLISH)}"
-                                    ),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                        }
-                        SalesBarChart(
-                            buckets = analytics.dailySalesLast7Days,
-                            barColor = MaterialTheme.colorScheme.primary,
-                            highlightColor = SaffronSecondary
-                        )
-                    }
+                    KpiCompactTile(
+                        title = language.pick("آج کی فروخت", "Today's Sales"),
+                        value = formatPkr(analytics.todaySales, language),
+                        icon = Icons.Default.PointOfSale,
+                        accentColor = BillingCobalt,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize(),
+                        onClick = onGoToBilling
+                    )
+                    KpiCompactTile(
+                        title = language.pick("آج کا منافع", "Today's Profit"),
+                        value = formatPkr(analytics.todayProfit, language),
+                        icon = Icons.AutoMirrored.Filled.TrendingUp,
+                        accentColor = ProfitGreen,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize(),
+                        onClick = { subView = HomeSubView.ANALYTICS }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    KpiCompactTile(
+                        title = language.pick("کل ادھار وصولی", "Udhar Due"),
+                        value = formatPkr(analytics.totalUdharReceivable, language),
+                        icon = Icons.Default.AccountBalanceWallet,
+                        accentColor = UdharCrimson,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize(),
+                        onClick = onGoToKhata
+                    )
+                    KpiCompactTile(
+                        title = language.pick("اسٹاک مالیت", "Stock Value"),
+                        value = formatPkr(analytics.totalInventoryValue, language),
+                        icon = Icons.Default.Inventory2,
+                        accentColor = if (lowStockProducts.isNotEmpty()) WarningAmber else StockTerracotta,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize(),
+                        onClick = onGoToStock
+                    )
                 }
             }
 
-            // 5. Low Stock Alerts (if any)
-            if (lowStockProducts.isNotEmpty()) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.35f)),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f)
-                        )
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 5. Pinned Bottom Action Strip: Open 7-Day Graph Sub-View & Low Stock Report PDF
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { subView = HomeSubView.ANALYTICS },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = EmeraldPrimaryDark,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .height(48.dp)
+                        .testTag("dashboard_open_analytics_button")
+                ) {
+                    Icon(Icons.Default.BarChart, contentDescription = null, tint = GoldShimmer, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text(
+                        text = language.pick("7 دن کا گراف و بل", "Sales Graph & Bills"),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Button(
+                    onClick = onOpenLowStockReport,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (lowStockProducts.isNotEmpty()) UdharCrimson else MaterialTheme.colorScheme.secondary,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .height(48.dp)
+                        .testTag("dashboard_low_stock_pdf_button")
+                ) {
+                    Icon(
+                        imageVector = if (lowStockProducts.isNotEmpty()) Icons.Default.WarningAmber else Icons.Default.PictureAsPdf,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(Modifier.size(5.dp))
+                    Text(
+                        text = language.pick(
+                            "کم اسٹاک (${lowStockProducts.size}) PDF",
+                            "Low (${lowStockProducts.size}) PDF"
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardAnalyticsSubScreen(
+    language: AppLanguage,
+    analytics: ShopAnalytics,
+    recentOrders: List<Order>,
+    onBack: () -> Unit,
+    onOpenReceipt: (Order) -> Unit,
+    onEditOrder: (Order) -> Unit,
+    onDeleteOrder: (Order) -> Unit
+) {
+    val weekTotal = remember(analytics.dailySalesLast7Days) { analytics.dailySalesLast7Days.sumOf { it.second } }
+    val weekAvg = remember(weekTotal, analytics.dailySalesLast7Days) {
+        weekTotal / analytics.dailySalesLast7Days.size.coerceAtLeast(1)
+    }
+
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 760.dp)
+                .fillMaxSize()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilledTonalButton(
+                    onClick = onBack,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.height(48.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.size(6.dp))
+                    Text(language.pick("واپس ہوم", "Back Home"), fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    text = language.pick("ہفتہ وار گراف اور حالیہ بل", "7-Day Graph & Recent Bills"),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.3f)),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = language.pick(
+                            "7 دن کی کل فروخت: ${formatPkr(weekTotal, AppLanguage.URDU)} • اوسط: ${formatPkr(weekAvg, AppLanguage.URDU)}",
+                            "7-Day Total: ${formatPkr(weekTotal, AppLanguage.ENGLISH)} • Avg: ${formatPkr(weekAvg, AppLanguage.ENGLISH)}"
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldPrimary
+                    )
+                    SalesBarChart(
+                        buckets = analytics.dailySalesLast7Days,
+                        barColor = EmeraldPrimary,
+                        highlightColor = SaffronSecondary
+                    )
+                }
+            }
+
+            Text(
+                text = language.pick("حالیہ بلز (${recentOrders.size})", "Recent Bills (${recentOrders.size})"),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+
+            if (recentOrders.isEmpty()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(language.pick("ابھی کوئی بل موجود نہیں", "No recent bills yet"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(recentOrders.take(15), key = { it.id }) { order ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onOpenReceipt(order) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = language.pick("کم اسٹاک الرٹ (${lowStockProducts.size})", "Low Stock Alert (${lowStockProducts.size})"),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = WarningAmber
-                                )
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Button(
-                                        onClick = onOpenLowStockReport,
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        colors = ButtonDefaults.buttonColors(containerColor = UdharCrimson, contentColor = Color.White),
-                                        modifier = Modifier.testTag("dashboard_low_stock_pdf_button")
-                                    ) {
-                                        Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(15.dp))
-                                        Spacer(Modifier.size(4.dp))
-                                        Text(language.pick("رپورٹ PDF", "PDF Report"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                    }
-                                    FilledTonalButton(
-                                        onClick = onGoToStock,
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                    ) {
-                                        Text(language.pick("اسٹاک", "Stock"), style = MaterialTheme.typography.labelMedium)
-                                    }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(order.customerName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${order.billNumber} • ${order.items.size} ${language.pick("اشیاء", "items")}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
-                            }
-                            lowStockProducts.take(4).forEach { prod ->
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(
-                                        text = if (language == AppLanguage.URDU) prod.nameUrdu else prod.nameEnglish,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = "${formatQty(prod.stockQty)} / ${formatQty(prod.lowStockThreshold)} ${unitLabel(prod.unit, language)}",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (prod.isOutOfStock()) UdharCrimson else WarningAmber
-                                    )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(formatPkr(order.totalAmount, language), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = EmeraldPrimary)
+                                    IconButton(onClick = { onEditOrder(order) }) {
+                                        Icon(Icons.Default.Edit, contentDescription = language.pick("ایڈٹ", "Edit"), tint = SaffronSecondary, modifier = Modifier.size(18.dp))
+                                    }
+                                    IconButton(onClick = { onDeleteOrder(order) }) {
+                                        Icon(Icons.Default.DeleteOutline, contentDescription = language.pick("ڈیلیٹ", "Delete"), tint = UdharCrimson, modifier = Modifier.size(18.dp))
+                                    }
                                 }
                             }
                         }
@@ -747,39 +706,111 @@ private fun QuickActionTile(
     Surface(
         color = containerColor,
         contentColor = contentColor,
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier.height(74.dp).clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)
+        shape = RoundedCornerShape(14.dp),
+        shadowElevation = 2.dp,
+        modifier = modifier
+            .height(64.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(8.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.height(4.dp))
-            Text(text = label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(21.dp))
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
 @Composable
-private fun KpiCard(
+private fun HomeModuleCard(
     title: String,
-    value: String,
     subtitle: String,
     icon: ImageVector,
     accentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
     Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)),
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.1.dp, accentColor.copy(alpha = 0.35f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Box(modifier = Modifier.fillMaxWidth().height(3.5.dp).background(accentColor))
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 11.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(accentColor),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(imageVector = icon, contentDescription = title, tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun KpiCompactTile(
+    title: String,
+    value: String,
+    icon: ImageVector,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(accentColor))
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 11.dp, vertical = 7.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -793,15 +824,16 @@ private fun KpiCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Box(
-                        modifier = Modifier.size(28.dp).clip(CircleShape).background(accentColor.copy(alpha = 0.14f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(imageVector = icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
-                    }
+                    Icon(imageVector = icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
                 }
-                Text(text = value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = accentColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(text = subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -832,7 +864,7 @@ private fun SalesBarChart(
                 )
             }
         }
-        Canvas(modifier = Modifier.fillMaxWidth().height(104.dp)) {
+        Canvas(modifier = Modifier.fillMaxWidth().height(92.dp)) {
             val count = buckets.size.coerceAtLeast(1)
             val gap = 14f
             val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(12f)
@@ -842,7 +874,7 @@ private fun SalesBarChart(
                 val x = index * (barWidth + gap)
                 val y = size.height - barHeight
                 drawRoundRect(
-                    color = if (index == buckets.lastIndex) highlightColor else barColor.copy(alpha = 0.82f),
+                    color = if (index == buckets.lastIndex) highlightColor else barColor.copy(alpha = 0.85f),
                     topLeft = Offset(x, y),
                     size = Size(barWidth, barHeight),
                     cornerRadius = CornerRadius(14f, 14f)
