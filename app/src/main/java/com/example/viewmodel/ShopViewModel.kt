@@ -11,6 +11,7 @@ import com.example.data.DailyCashType
 import com.example.data.DailyPaymentSource
 import com.example.data.DonationEntryType
 import com.example.data.DonationStatus
+import com.example.data.DraftBillStorage
 import com.example.data.LedgerEntry
 import com.example.data.LedgerEntryType
 import com.example.data.MaryamRationCatalogData
@@ -20,10 +21,12 @@ import com.example.data.OrderStatus
 import com.example.data.PaymentMethod
 import com.example.data.Product
 import com.example.data.ProductCategory
+import com.example.data.RationBillDraft
 import com.example.data.RationCardBill
 import com.example.data.RationCardItem
 import com.example.data.RationCartItem
 import com.example.data.RationDonation
+import com.example.data.RegularBillDraft
 import com.example.data.ShopPreferences
 import com.example.data.ShopRepository
 import com.example.data.ShopSettings
@@ -74,7 +77,8 @@ class ShopViewModel(
     private val repository: ShopRepository,
     private val preferences: ShopPreferences,
     private val networkMonitor: NetworkMonitor,
-    private val bluetoothPrinterManager: BluetoothPrinterManager
+    private val bluetoothPrinterManager: BluetoothPrinterManager,
+    private val draftStorage: DraftBillStorage? = null
 ) : ViewModel() {
 
     private companion object {
@@ -151,17 +155,23 @@ class ShopViewModel(
                 initialValue = UiState.Loading
             )
 
-    private val _cartItems = MutableStateFlow<List<CartItem>>(emptyList())
+    private val initialRegularDraft = draftStorage?.loadRegularDraft() ?: RegularBillDraft()
+    private var pendingRestoredCustomerId: String? = initialRegularDraft.selectedCustomerId
+
+    private val _cartItems = MutableStateFlow<List<CartItem>>(initialRegularDraft.cartItems)
     val cartItems: StateFlow<List<CartItem>> = _cartItems.asStateFlow()
 
     private val _selectedCustomer = MutableStateFlow<Customer?>(null)
     val selectedCustomer: StateFlow<Customer?> = _selectedCustomer.asStateFlow()
 
-    private val _manualCustomerName = MutableStateFlow("")
+    private val _manualCustomerName = MutableStateFlow(initialRegularDraft.manualCustomerName)
     val manualCustomerName: StateFlow<String> = _manualCustomerName.asStateFlow()
 
-    private val _manualCustomerPhone = MutableStateFlow("")
+    private val _manualCustomerPhone = MutableStateFlow(initialRegularDraft.manualCustomerPhone)
     val manualCustomerPhone: StateFlow<String> = _manualCustomerPhone.asStateFlow()
+
+    private val _rationDraft = MutableStateFlow(draftStorage?.loadRationDraft() ?: RationBillDraft())
+    val rationDraft: StateFlow<RationBillDraft> = _rationDraft.asStateFlow()
 
     private val _activeReceiptOrder = MutableStateFlow<Order?>(null)
     val activeReceiptOrder: StateFlow<Order?> = _activeReceiptOrder.asStateFlow()
@@ -192,6 +202,35 @@ class ShopViewModel(
             delay(350)
             repository.seedGujratCatalogIfEmpty()
             repository.seedMaryamRationItemsIfEmpty()
+        }
+        viewModelScope.launch {
+            customersState.collect { state ->
+                val targetId = pendingRestoredCustomerId ?: return@collect
+                if (state is UiState.Success) {
+                    val matched = state.data.firstOrNull { it.id == targetId }
+                    if (matched != null && _selectedCustomer.value == null) {
+                        _selectedCustomer.value = matched
+                        if (_manualCustomerName.value.isBlank()) _manualCustomerName.value = matched.name
+                        if (_manualCustomerPhone.value.isBlank()) _manualCustomerPhone.value = matched.phone
+                    }
+                    pendingRestoredCustomerId = null
+                }
+            }
+        }
+    }
+
+    private fun persistRegularDraftNow() {
+        val draft = RegularBillDraft(
+            cartItems = _cartItems.value,
+            selectedCustomerId = _selectedCustomer.value?.id ?: pendingRestoredCustomerId,
+            manualCustomerName = _manualCustomerName.value,
+            manualCustomerPhone = _manualCustomerPhone.value,
+            updatedAtMs = System.currentTimeMillis()
+        )
+        if (draft.hasActiveWork()) {
+            draftStorage?.saveRegularDraft(draft)
+        } else {
+            draftStorage?.clearRegularDraft()
         }
     }
 
@@ -298,22 +337,27 @@ class ShopViewModel(
     }
 
     fun selectCustomerForBill(customer: Customer?) {
+        pendingRestoredCustomerId = null
         _selectedCustomer.value = customer
         if (customer != null) {
             _manualCustomerName.value = customer.name
             _manualCustomerPhone.value = customer.phone
         }
+        persistRegularDraftNow()
     }
 
     fun updateManualCustomerName(name: String) {
         _manualCustomerName.value = name
         if (_selectedCustomer.value?.name != name) {
+            pendingRestoredCustomerId = null
             _selectedCustomer.value = null
         }
+        persistRegularDraftNow()
     }
 
     fun updateManualCustomerPhone(phone: String) {
         _manualCustomerPhone.value = phone
+        persistRegularDraftNow()
     }
 
     fun addProductToCart(product: Product, qtyDelta: Double = 1.0) {
@@ -329,6 +373,7 @@ class ShopViewModel(
                 current + CartItem(product = product, quantity = qtyDelta.coerceAtLeast(0.001))
             }
         }
+        persistRegularDraftNow()
     }
 
     fun addProductByRupeeAmount(product: Product, amountPkr: Double, replaceExisting: Boolean = false) {
@@ -360,6 +405,7 @@ class ShopViewModel(
                 }
             }
         }
+        persistRegularDraftNow()
     }
 
     fun setCartItemCustomPrice(productId: String, customPrice: Double) {
@@ -368,13 +414,16 @@ class ShopViewModel(
                 if (it.product.id == productId) it.copy(customUnitPrice = customPrice.coerceAtLeast(0.0)) else it
             }
         }
+        persistRegularDraftNow()
     }
 
     fun clearCart() {
+        pendingRestoredCustomerId = null
         _cartItems.value = emptyList()
         _selectedCustomer.value = null
         _manualCustomerName.value = ""
         _manualCustomerPhone.value = ""
+        draftStorage?.clearRegularDraft()
     }
 
     fun addProductByBarcode(barcode: String): Boolean {
@@ -842,9 +891,174 @@ class ShopViewModel(
         }
     }
 
+    fun updateRationDraft(transform: (RationBillDraft) -> RationBillDraft) {
+        var nextState = _rationDraft.value
+        _rationDraft.update { current ->
+            nextState = transform(current).copy(updatedAtMs = System.currentTimeMillis())
+            nextState
+        }
+        draftStorage?.saveRationDraft(nextState)
+    }
+
+    fun openRationBillingPage() {
+        updateRationDraft {
+            it.copy(
+                posModeName = "MARYAM_RATION",
+                activeTabName = "BILL",
+                isBillingPageOpen = true
+            )
+        }
+    }
+
+    fun closeRationBillingPage() {
+        updateRationDraft { it.copy(isBillingPageOpen = false) }
+    }
+
+    fun addOrIncrementRationCart(item: RationCardItem, delta: Double = 1.0) {
+        updateRationDraft { current ->
+            val list = current.cartItems
+            val existingIdx = list.indexOfFirst { it.item.id == item.id }
+            val updated = if (existingIdx >= 0) {
+                val mut = list.toMutableList()
+                val cur = mut[existingIdx]
+                val nextQty = cur.quantity + delta
+                if (nextQty <= 0.0005) mut.removeAt(existingIdx)
+                else mut[existingIdx] = cur.copy(quantity = nextQty)
+                mut
+            } else if (delta > 0.0005) {
+                list + RationCartItem(item = item, quantity = delta)
+            } else {
+                list
+            }
+            current.copy(cartItems = updated)
+        }
+    }
+
+    fun setRationCartItemQuantity(item: RationCardItem, newQty: Double) {
+        updateRationDraft { current ->
+            val list = current.cartItems
+            val updated = if (newQty <= 0.0005) {
+                list.filterNot { it.item.id == item.id }
+            } else {
+                val exists = list.any { it.item.id == item.id }
+                if (exists) {
+                    list.map { if (it.item.id == item.id) it.copy(quantity = newQty) else it }
+                } else {
+                    list + RationCartItem(item = item, quantity = newQty)
+                }
+            }
+            current.copy(cartItems = updated)
+        }
+    }
+
+    fun setRationCartItemCustomPrice(itemId: String, customPrice: Double?) {
+        updateRationDraft { current ->
+            current.copy(
+                cartItems = current.cartItems.map {
+                    if (it.item.id == itemId) it.copy(customUnitPrice = customPrice?.coerceAtLeast(0.0)) else it
+                }
+            )
+        }
+    }
+
+    fun clearRationCartOnly() {
+        updateRationDraft { it.copy(cartItems = emptyList()) }
+    }
+
+    fun loadStandard3000RationPack(openBillingPage: Boolean = true) {
+        val availableItems: List<RationCardItem> = (rationItemsState.value as? UiState.Success)?.data
+            ?.takeIf { it.isNotEmpty() }
+            ?: MaryamRationCatalogData.defaultItems.map { seed ->
+                RationCardItem(
+                    id = seed.docId,
+                    nameUrdu = seed.nameUrdu,
+                    nameEnglish = seed.nameEnglish,
+                    unit = seed.unit,
+                    price = seed.price,
+                    sortOrder = seed.sortOrder
+                )
+            }
+        val preset = MaryamRationCatalogData.standard3000PackQuantities
+        val byId = availableItems.associateBy { it.id }
+        val built = preset.mapNotNull { (docId, qty) ->
+            byId[docId]?.let { RationCartItem(item = it, quantity = qty) }
+        }
+        val finalCart = if (built.isNotEmpty()) built else availableItems.take(5).map { RationCartItem(it, 1.0) }
+        updateRationDraft { current ->
+            current.copy(
+                posModeName = if (openBillingPage) "MARYAM_RATION" else current.posModeName,
+                activeTabName = if (openBillingPage) "BILL" else current.activeTabName,
+                isBillingPageOpen = openBillingPage || current.isBillingPageOpen,
+                cartItems = finalCart
+            )
+        }
+    }
+
+    fun discardRationDraft(keepModeAndTab: Boolean = true) {
+        _scannedNfcCard.value = null
+        val prev = _rationDraft.value
+        val fresh = if (keepModeAndTab) {
+            RationBillDraft(
+                posModeName = prev.posModeName,
+                activeTabName = prev.activeTabName
+            )
+        } else {
+            RationBillDraft()
+        }
+        _rationDraft.value = fresh
+        draftStorage?.clearRationDraft()
+    }
+
     fun onNfcCardScanned(card: ScannedNfcCard) {
         _scannedNfcCard.value = card
-        val namePart = if (card.cardholderName.isNotBlank()) " — ${card.cardholderName}" else ""
+
+        val detectedNum = when {
+            card.maskedPan.isNotBlank() -> card.maskedPan
+            card.suggestedCardNumber.isNotBlank() -> card.suggestedCardNumber.take(60)
+            card.ndefText.isNotBlank() -> card.ndefText.take(60)
+            else -> card.uidHex
+        }
+
+        val rationBills = (rationCardBillsState.value as? UiState.Success)?.data ?: emptyList()
+        val customers = (customersState.value as? UiState.Success)?.data ?: emptyList()
+
+        val prevBill = rationBills.firstOrNull { bill ->
+            (card.uidHex.isNotBlank() && bill.cardUid.equals(card.uidHex, ignoreCase = true)) ||
+                (detectedNum.isNotBlank() && bill.cardNumber.equals(detectedNum, ignoreCase = true)) ||
+                (card.cnic.isNotBlank() && bill.cnic.equals(card.cnic, ignoreCase = true))
+        }
+        val matchedCustomer = if (prevBill == null && card.cnic.isNotBlank()) {
+            customers.firstOrNull { it.phone.contains(card.cnic) || it.address.contains(card.cnic) }
+        } else null
+
+        val resolvedName = card.cardholderName.ifBlank {
+            prevBill?.beneficiaryName.orEmpty().ifBlank { matchedCustomer?.name.orEmpty() }
+        }
+        val resolvedCnic = card.cnic.ifBlank { prevBill?.cnic.orEmpty() }
+        val resolvedPhone = prevBill?.phone.orEmpty()
+
+        updateRationDraft { current ->
+            val isQuickLogOrGeneral = current.posModeName == "GENERAL_CARD" || current.activeTabName == "GRAPH"
+            current.copy(
+                posModeName = if (isQuickLogOrGeneral) current.posModeName else "MARYAM_RATION",
+                activeTabName = if (isQuickLogOrGeneral) current.activeTabName else "BILL",
+                isBillingPageOpen = if (isQuickLogOrGeneral) current.isBillingPageOpen else true,
+                cardUid = card.uidHex,
+                cardNumber = detectedNum.ifBlank { current.cardNumber },
+                beneficiaryName = resolvedName,
+                cnic = resolvedCnic,
+                phone = if (resolvedPhone.isNotBlank()) resolvedPhone else current.phone,
+                scannedViaNfc = true,
+                nameAutoFilledFromCard = resolvedName.isNotBlank(),
+                lastHandledScanAtMs = card.scannedAtMs,
+                quickLogCardNo = detectedNum.ifBlank { current.quickLogCardNo },
+                quickLogName = resolvedName,
+                generalCardDigits = detectedNum.ifBlank { current.generalCardDigits },
+                generalCustomerName = resolvedName
+            )
+        }
+
+        val namePart = if (resolvedName.isNotBlank()) " — $resolvedName" else ""
         showMessage(
             "POS کارڈ اسکین ہو گیا! (${card.suggestedCardNumber.ifBlank { card.uidHex }})$namePart",
             "POS Card scanned! (${card.suggestedCardNumber.ifBlank { card.uidHex }})$namePart"

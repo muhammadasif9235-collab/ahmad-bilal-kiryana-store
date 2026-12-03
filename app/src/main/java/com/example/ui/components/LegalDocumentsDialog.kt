@@ -273,10 +273,10 @@ fun LegalDocumentsDialog(
 
                     if (activeTab == LegalDocumentTab.PRIVACY_POLICY) {
                         BilingualLegalSection(
-                            titleUrdu = "1. لوکل ڈیٹا پرائیویسی کی ضمانت (PECA 2016)",
-                            titleEnglish = "1. Local-First Data Privacy Guarantee (PECA 2016)",
-                            bodyUrdu = "آپ کی دکان کا تمام کاروباری ریکارڈ (بلز، اسٹاک، کسٹمر ادھار کھاتہ، روزنامچہ، اور ذاتی بینک IBAN) مکمل طور پر آپ کے اپنے موبائل فون میں لوکل ڈیٹابیس میں محفوظ رہتا ہے۔ ہم آپ کا ڈیٹا کسی تیسری پارٹی کو فروخت یا شیئر نہیں کرتے۔ کلاؤڈ بیک اپ صرف تب چلتا ہے جب آپ خود اپنے گوگل اکاؤنٹ سے بیک اپ دبائیں۔ یہ پالیسی پاکستان کے الیکٹرانک کرائمز ایکٹ (PECA 2016) اور ای ٹی او 2002 کے اصولوں کے مطابق تیار کی گئی ہے۔",
-                            bodyEnglish = "All store records—including bills, inventory, customer Udhar Khata, Daily Roznamcha, and personal bank IBAN settings—are stored strictly on your own mobile device by default. We never sell, rent, or secretly harvest your business or customer data. Optional cloud backup runs only when you explicitly connect your Google account and trigger a backup. Data handling follows Pakistani legal principles including the Prevention of Electronic Crimes Act (PECA 2016) and Electronic Transactions Ordinance (ETO 2002)."
+                            titleUrdu = "1. لوکل ڈیٹا پرائیویسی اور بائیومیٹرک/PIN تحفظ (PECA 2016)",
+                            titleEnglish = "1. Local-First Privacy & Biometric/PIN Protection (PECA 2016)",
+                            bodyUrdu = "آپ کی دکان کا تمام کاروباری ریکارڈ (بلز، اسٹاک، کسٹمر ادھار کھاتہ، روزنامچہ، اور ذاتی بینک IBAN) مکمل طور پر آپ کے اپنے موبائل فون میں لوکل ڈیٹابیس میں محفوظ رہتا ہے اور صرف بائیومیٹرک/فنگر پرنٹ اور 4 ہندسوں کے PIN سے محفوظ ہے۔ اس ایپ میں کسی گوگل اکاؤنٹ یا بیرونی کلاؤڈ سرور پر آپ کا ذاتی ڈیٹا اپلوڈ نہیں کیا جاتا۔ یہ پالیسی پاکستان کے الیکٹرانک کرائمز ایکٹ (PECA 2016) اور ای ٹی او 2002 کے اصولوں کے مطابق تیار کی گئی ہے۔",
+                            bodyEnglish = "All store records—including bills, inventory, customer Udhar Khata, Daily Roznamcha, and personal bank IBAN settings—are stored strictly on your own mobile device and protected locally via Biometric/Fingerprint and a 4-digit PIN. This app does not upload your store data to any Google account or third-party server. Data handling follows Pakistani legal principles including the Prevention of Electronic Crimes Act (PECA 2016) and Electronic Transactions Ordinance (ETO 2002)."
                         )
 
                         BilingualLegalSection(

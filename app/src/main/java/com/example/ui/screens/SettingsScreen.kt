@@ -34,26 +34,22 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Store
-import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -72,7 +68,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,17 +83,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.auth.ShopSecurityVault
-import com.example.data.DonationCharityAccount
 import com.example.data.ShopSettings
 import com.example.i18n.AppLanguage
 import com.example.i18n.pick
 import com.example.services.LocationHelper
 import com.example.services.PairedBluetoothPrinter
-import com.example.services.ReceiptFormatter
 import com.example.ui.components.LegalDocumentTab
 import com.example.ui.components.LegalDocumentsDialog
 import com.example.ui.components.ShopLogoBadge
@@ -107,12 +101,10 @@ import com.example.ui.theme.CharityForest
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldShimmer
 import com.example.ui.theme.KhataRoyalIndigo
-import com.example.ui.theme.OrderOceanSky
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.SettingsSlate
 import com.example.ui.theme.StockTerracotta
 import com.example.ui.theme.UdharCrimson
-import com.example.ui.theme.WarningAmber
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -142,15 +134,6 @@ private fun setLiveRatesEnabled(context: Context, enabled: Boolean) {
         .edit()
         .putBoolean(KEY_LIVE_RATES_ENABLED, enabled)
         .apply()
-}
-
-private fun isAppBuilderOwner(context: Context, userEmail: String?): Boolean {
-    val email = (userEmail ?: ShopSecurityVault.getRegisteredEmail(context)).trim().lowercase(Locale.ROOT)
-    val builderEmails = setOf(
-        "muhammadasif9235@gmail.com",
-        "mirza.muhammad.asif@gmail.com"
-    )
-    return email in builderEmails
 }
 
 private fun copyUriToInternalPhoto(context: Context, uri: Uri): String? {
@@ -183,13 +166,8 @@ private fun clearSavedShopPhoto(context: Context) {
 fun SettingsScreen(
     language: AppLanguage,
     settings: ShopSettings,
-    isOnline: Boolean,
-    userEmail: String?,
     pairedPrinters: List<PairedBluetoothPrinter>,
     onToggleLanguage: () -> Unit,
-    onConnectGoogleAccount: () -> Unit,
-    onBackupToCloudNow: () -> Unit,
-    onRestoreFromCloudNow: () -> Unit,
     onSyncGujratRates: () -> Unit,
     onUpdateDefaultMargin: (Double) -> Unit,
     onUpdateShopPhone: (String) -> Unit,
@@ -209,13 +187,12 @@ fun SettingsScreen(
     onSelectBluetoothPrinter: (PairedBluetoothPrinter) -> Unit,
     onTestBluetoothPrint: () -> Unit,
     onOpenRationFund: () -> Unit,
-    onSignOut: () -> Unit,
+    onLockAppNow: () -> Unit,
     onUpdateShopLocation: (Double, Double, String?) -> Unit = { _, _, _ -> },
     onOpenBusinessSetup: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val isOwnerProfile = remember(context, userEmail) { isAppBuilderOwner(context, userEmail) }
 
     // Focused sub-screen state so Settings Hub fits cleanly inside 1 mobile viewport without scrolling
     var activeCategory by remember { mutableStateOf<String?>(null) }
@@ -243,27 +220,6 @@ fun SettingsScreen(
     var ibanInput by remember(settings.hblIban) { mutableStateOf(settings.hblIban) }
     var branchInput by remember(settings.hblBranchName) { mutableStateOf(settings.hblBranchName) }
 
-    LaunchedEffect(isOwnerProfile, settings.bankName, settings.hblAccountNumber) {
-        if (
-            isOwnerProfile &&
-            settings.bankName.isBlank() &&
-            settings.hblAccountTitle.isBlank() &&
-            settings.hblAccountNumber.isBlank() &&
-            settings.hblIban.isBlank()
-        ) {
-            bankNameInput = DonationCharityAccount.BANK_NAME
-            accountTitleInput = DonationCharityAccount.ACCOUNT_TITLE
-            accountNumberInput = DonationCharityAccount.ACCOUNT_NUMBER
-            ibanInput = DonationCharityAccount.IBAN
-            branchInput = DonationCharityAccount.BRANCH_NAME
-            onSaveStoreProfile(
-                storeNameUrduInput, storeNameEnglishInput, addressUrduInput, addressEnglishInput, phoneInput,
-                DonationCharityAccount.BANK_NAME, DonationCharityAccount.ACCOUNT_TITLE,
-                DonationCharityAccount.ACCOUNT_NUMBER, DonationCharityAccount.IBAN, DonationCharityAccount.BRANCH_NAME
-            )
-        }
-    }
-
     var liveRatesEnabled by remember { mutableStateOf(isLiveRatesEnabled(context)) }
     var marginInput by remember(settings.defaultMarginPercent) { mutableStateOf(settings.defaultMarginPercent.toString()) }
 
@@ -271,10 +227,11 @@ fun SettingsScreen(
     var shopGpsError by remember { mutableStateOf<String?>(null) }
     var activeLegalTab by remember { mutableStateOf<LegalDocumentTab?>(null) }
 
-    val isGuest = remember { ShopSecurityVault.isGuestMode(context) }
+    val biometricSupported = remember(context) { ShopSecurityVault.canUseBiometric(context) }
     var fingerprintEnabled by remember { mutableStateOf(ShopSecurityVault.isFingerprintLockEnabled(context)) }
     var backupPinInput by remember { mutableStateOf(ShopSecurityVault.getBackupPin(context)) }
     var securityNotice by remember { mutableStateOf<String?>(null) }
+    var securityError by remember { mutableStateOf<String?>(null) }
 
     fun detectAndSaveShopGps() {
         if (isDetectingShopGps) return
@@ -332,11 +289,10 @@ fun SettingsScreen(
                 val headerTitle = when (activeCategory) {
                     "profile" -> language.pick("دکان کا پروفائل و GPS", "Shop Profile & GPS")
                     "bank" -> language.pick("ذاتی بینک و RAAST QR", "Personal Bank & RAAST QR")
-                    "security" -> language.pick("سیکیورٹی، فنگر پرنٹ و PIN", "Security, Fingerprint & PIN")
+                    "security" -> language.pick("بائیومیٹرک و 4 ہندسوں کا PIN", "Biometric & 4-Digit PIN")
                     "printer" -> language.pick("58mm بلوٹوتھ پرنٹر", "58mm Bluetooth Printer")
-                    "cloud" -> language.pick("کلاؤڈ بیک اپ و گوگل", "Cloud Backup & Google")
                     "market" -> language.pick("مارکیٹ ریٹ، منافع و زبان", "Market Rates, Margin & Language")
-                    else -> language.pick("راشن فنڈ و قانونی شرائط", "Ration Fund & Legal Policies")
+                    else -> language.pick("قانونی شرائط و راشن فنڈ", "Legal Policies & Ration Fund")
                 }
 
                 SettingsDetailSubHeader(
@@ -433,66 +389,146 @@ fun SettingsScreen(
 
                             "security" -> {
                                 Text(
-                                    text = language.pick("حساس ڈیٹا کے لیے AES-256 + Android Keystore انکرپشن والٹ فعال ہے۔", "AES-256 + Android Keystore encryption vault is active for protected records."),
+                                    text = language.pick(
+                                        "بائیومیٹرک (فنگر پرنٹ) اور 4 ہندسوں کا PIN مکمل طور پر آف لائن محفوظ ہے۔",
+                                        "Biometric (Fingerprint) and 4-Digit PIN security works 100% locally on this phone."
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ProfitGreen
                                 )
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
-                                        text = if (isGuest) language.pick("گیسٹ موڈ میں بند ہے", "Locked in Guest Mode") else language.pick("ایپ کھولتے وقت فنگر پرنٹ مانگیں", "Require fingerprint on app launch"),
+                                        text = language.pick(
+                                            "ایپ کھولتے یا بند کرتے وقت بائیومیٹرک / PIN لاک مانگیں",
+                                            "Require Biometric / PIN lock on app launch & resume"
+                                        ),
                                         style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.weight(1f)
                                     )
                                     Switch(
-                                        checked = fingerprintEnabled && !isGuest,
-                                        enabled = !isGuest,
+                                        checked = fingerprintEnabled,
                                         onCheckedChange = { wantEnable ->
+                                            securityError = null
                                             if (wantEnable) {
-                                                if (ShopSecurityVault.canUseBiometric(context)) {
+                                                if (!ShopSecurityVault.isPinConfigured(context) && !biometricSupported) {
+                                                    securityError = language.pick(
+                                                        "پہلے نیچے 4 ہندسوں کا PIN محفوظ کریں۔",
+                                                        "Please save a 4-digit PIN below first."
+                                                    )
+                                                } else if (biometricSupported) {
                                                     ShopSecurityVault.launchBiometricPrompt(
                                                         context = context,
                                                         title = language.pick("فنگر پرنٹ تصدیق", "Verify Fingerprint"),
-                                                        subtitle = language.pick("لاک فعال کرنے کے لیے انگلی لگائیں", "Touch sensor to enable lock"),
-                                                        negativeButtonText = language.pick("منسوخ", "Cancel"),
+                                                        subtitle = language.pick("بائیومیٹرک لاک فعال کرنے کے لیے انگلی لگائیں", "Touch sensor to enable lock"),
+                                                        negativeButtonText = language.pick("PIN استعمال کریں", "Use PIN"),
                                                         onSuccess = {
                                                             fingerprintEnabled = true
                                                             ShopSecurityVault.setFingerprintLockEnabled(context, true)
-                                                            securityNotice = language.pick("فنگر پرنٹ لاک آن ہو گیا!", "Fingerprint Lock enabled!")
+                                                            securityNotice = language.pick("بائیومیٹرک و PIN لاک آن ہو گیا!", "Biometric & PIN lock enabled!")
                                                         },
-                                                        onError = { securityNotice = it }
+                                                        onError = { err -> securityError = err },
+                                                        onFallbackToPin = {
+                                                            if (ShopSecurityVault.isPinConfigured(context)) {
+                                                                fingerprintEnabled = true
+                                                                ShopSecurityVault.setFingerprintLockEnabled(context, true)
+                                                                securityNotice = language.pick("PIN لاک آن ہو گیا!", "PIN lock enabled!")
+                                                            }
+                                                        }
                                                     )
                                                 } else {
                                                     fingerprintEnabled = true
                                                     ShopSecurityVault.setFingerprintLockEnabled(context, true)
-                                                    securityNotice = language.pick("ایپ لاک آن ہو گیا!", "App Lock enabled!")
+                                                    securityNotice = language.pick("4 ہندسوں کا PIN لاک آن ہو گیا!", "4-Digit PIN lock enabled!")
                                                 }
                                             } else {
                                                 fingerprintEnabled = false
                                                 ShopSecurityVault.setFingerprintLockEnabled(context, false)
-                                                securityNotice = language.pick("فنگر پرنٹ لاک بند کر دیا گیا۔", "Fingerprint Lock disabled.")
+                                                securityNotice = language.pick("ایپ لاک بند کر دیا گیا۔", "App Lock disabled.")
                                             }
-                                        }
+                                        },
+                                        modifier = Modifier.testTag("settings_biometric_switch")
                                     )
                                 }
-                                if (!isGuest) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        OutlinedTextField(
-                                            value = backupPinInput,
-                                            onValueChange = { backupPinInput = it.filter { c -> c.isDigit() }.take(4) },
-                                            label = { Text(language.pick("4 ہندسوں کا PIN", "4-Digit PIN")) },
-                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                                            singleLine = true,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Button(onClick = {
-                                            if (backupPinInput.length == 4) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    OutlinedTextField(
+                                        value = backupPinInput,
+                                        onValueChange = {
+                                            backupPinInput = it.filter { c -> c.isDigit() }.take(4)
+                                            securityError = null
+                                            securityNotice = null
+                                        },
+                                        label = { Text(language.pick("4 ہندسوں کا PIN", "4-Digit PIN")) },
+                                        leadingIcon = { Icon(Icons.Default.Pin, contentDescription = null) },
+                                        visualTransformation = PasswordVisualTransformation(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                                        singleLine = true,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_pin_input")
+                                    )
+                                    Button(
+                                        onClick = {
+                                            if (ShopSecurityVault.isPinValid(backupPinInput)) {
                                                 ShopSecurityVault.setBackupPin(context, backupPinInput)
-                                                securityNotice = language.pick("PIN محفوظ ہو گیا!", "PIN saved!")
+                                                ShopSecurityVault.setSecuritySetupDone(context, true)
+                                                securityError = null
+                                                securityNotice = language.pick("4 ہندسوں کا PIN محفوظ ہو گیا!", "4-Digit PIN saved!")
+                                            } else {
+                                                securityNotice = null
+                                                securityError = language.pick("پورے 4 ہندسے درج کریں!", "Enter exactly 4 digits!")
                                             }
-                                        }) { Text(language.pick("محفوظ", "Save")) }
+                                        },
+                                        modifier = Modifier.height(48.dp).testTag("settings_save_pin_button")
+                                    ) {
+                                        Text(language.pick("محفوظ", "Save"))
+                                    }
+                                }
+                                if (biometricSupported) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            ShopSecurityVault.launchBiometricPrompt(
+                                                context = context,
+                                                title = language.pick("فنگر پرنٹ ٹیسٹ", "Test Fingerprint"),
+                                                subtitle = language.pick("سینسر چیک کرنے کے لیے انگلی لگائیں", "Touch sensor to verify"),
+                                                negativeButtonText = language.pick("بند کریں", "Close"),
+                                                onSuccess = {
+                                                    securityError = null
+                                                    securityNotice = language.pick("فنگر پرنٹ کامیابی سے تصدیق ہو گیا!", "Fingerprint verified successfully!")
+                                                },
+                                                onError = { err -> securityError = err }
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    ) {
+                                        Icon(Icons.Default.Fingerprint, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.size(6.dp))
+                                        Text(language.pick("فنگر پرنٹ ٹیسٹ کریں", "Test Fingerprint Sensor"))
+                                    }
+                                }
+                                if (ShopSecurityVault.isPinConfigured(context) || biometricSupported) {
+                                    Button(
+                                        onClick = {
+                                            fingerprintEnabled = true
+                                            ShopSecurityVault.setFingerprintLockEnabled(context, true)
+                                            onLockAppNow()
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = KhataRoyalIndigo, contentColor = Color.White),
+                                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    ) {
+                                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.size(6.dp))
+                                        Text(language.pick("ابھی ایپ لاک کریں", "Lock App Immediately"))
                                     }
                                 }
                                 if (securityNotice != null) Text(securityNotice!!, style = MaterialTheme.typography.labelSmall, color = ProfitGreen)
+                                if (securityError != null) Text(securityError!!, style = MaterialTheme.typography.labelSmall, color = UdharCrimson)
                             }
 
                             "printer" -> {
@@ -525,41 +561,6 @@ fun SettingsScreen(
                                         if (printer.address == settings.selectedPrinterAddress) {
                                             Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ProfitGreen)
                                         }
-                                    }
-                                }
-                            }
-
-                            "cloud" -> {
-                                val isGoogleConnected = !userEmail.isNullOrBlank()
-                                Text(
-                                    text = userEmail ?: language.pick("لوکل فون اسٹوریج فعال", "Local Phone Storage Active"),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                if (isGoogleConnected) {
-                                    if (settings.lastCloudBackupEpochMs > 0L) {
-                                        Text(
-                                            text = "${language.pick("آخری بیک اپ", "Last Backup")}: ${ReceiptFormatter.formatDateTime(settings.lastCloudBackupEpochMs)}",
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                    }
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(onClick = onBackupToCloudNow, modifier = Modifier.weight(1f).testTag("settings_cloud_sync_button")) {
-                                            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.size(4.dp))
-                                            Text(language.pick("بیک اپ", "Backup"))
-                                        }
-                                        OutlinedButton(onClick = onRestoreFromCloudNow, modifier = Modifier.weight(1f).testTag("settings_cloud_restore_button")) {
-                                            Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.size(4.dp))
-                                            Text(language.pick("ری اسٹور", "Restore"))
-                                        }
-                                    }
-                                } else {
-                                    Button(onClick = onConnectGoogleAccount, modifier = Modifier.fillMaxWidth().testTag("settings_connect_google_button")) {
-                                        Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.size(6.dp))
-                                        Text(language.pick("گوگل اکاؤنٹ منسلک کریں", "Connect Google Account"))
                                     }
                                 }
                             }
@@ -681,7 +682,7 @@ fun SettingsScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = ShopSecurityVault.getRegisteredEmail(context).ifBlank { userEmail ?: language.pick("مقامی دکان اکاؤنٹ", "Local Shop Account") },
+                                    text = language.pick("بائیومیٹرک و PIN محفوظ مقامی سٹور", "Biometric & PIN Secured Local Store"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1
@@ -752,8 +753,8 @@ fun SettingsScreen(
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SettingsCategoryTile(
-                                title = language.pick("سیکیورٹی / PIN", "Security / PIN"),
-                                subtitle = if (fingerprintEnabled && !isGuest) language.pick("فنگرپرنٹ ON", "Lock ON") else language.pick("AES-256 والٹ", "Vault Active"),
+                                title = language.pick("بائیومیٹرک / PIN", "Biometric / PIN"),
+                                subtitle = if (fingerprintEnabled) language.pick("لاک ON • محفوظ", "Lock ON") else language.pick("PIN محفوظ", "PIN Ready"),
                                 icon = Icons.Default.Fingerprint,
                                 accent = KhataRoyalIndigo,
                                 onClick = { activeCategory = "security" },
@@ -770,14 +771,6 @@ fun SettingsScreen(
                         }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SettingsCategoryTile(
-                                title = language.pick("کلاؤڈ بیک اپ", "Cloud Backup"),
-                                subtitle = if (!userEmail.isNullOrBlank()) language.pick("منسلک • آن لائن", "Google Connected") else language.pick("لوکل فون", "Local Phone"),
-                                icon = if (!userEmail.isNullOrBlank() && isOnline) Icons.Default.CloudDone else Icons.Default.PhoneAndroid,
-                                accent = OrderOceanSky,
-                                onClick = { activeCategory = "cloud" },
-                                modifier = Modifier.weight(1f)
-                            )
-                            SettingsCategoryTile(
                                 title = language.pick("ریٹس و زبان", "Rates & Lang"),
                                 subtitle = "${settings.defaultMarginPercent}% • ${if (language == AppLanguage.URDU) "اردو" else "English"}",
                                 icon = Icons.Default.Language,
@@ -785,31 +778,51 @@ fun SettingsScreen(
                                 onClick = { activeCategory = "market" },
                                 modifier = Modifier.weight(1f)
                             )
+                            SettingsCategoryTile(
+                                title = language.pick("قوانین و پرائیویسی", "Legal & Privacy"),
+                                subtitle = language.pick("PECA 2016 • شرائط", "Policies & Terms"),
+                                icon = Icons.Default.Policy,
+                                accent = CharityForest,
+                                onClick = { activeCategory = "legal" },
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
 
-                // Bottom Row: Charity Fund & Legal + Log Out
+                // Bottom Row: Ration Fund + Lock App Now (Biometric / PIN)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(
-                        onClick = { activeCategory = "legal" },
+                        onClick = onOpenRationFund,
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surface, contentColor = CharityForest),
                         modifier = Modifier.weight(1f).height(48.dp)
                     ) {
-                        Icon(Icons.Default.Policy, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Default.VolunteerActivism, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.size(4.dp))
-                        Text(language.pick("امداد و قوانین", "Fund & Legal"), maxLines = 1, fontWeight = FontWeight.Bold)
+                        Text(language.pick("راشن امداد فنڈ", "Ration Fund"), maxLines = 1, fontWeight = FontWeight.Bold)
                     }
                     Button(
-                        onClick = onSignOut,
-                        colors = ButtonDefaults.buttonColors(containerColor = UdharCrimson, contentColor = Color.White),
+                        onClick = {
+                            if (ShopSecurityVault.isPinConfigured(context) || biometricSupported) {
+                                fingerprintEnabled = true
+                                ShopSecurityVault.setFingerprintLockEnabled(context, true)
+                                onLockAppNow()
+                            } else {
+                                securityError = language.pick(
+                                    "لاک کرنے سے پہلے 4 ہندسوں کا PIN سیٹ کریں۔",
+                                    "Set a 4-digit PIN before locking the app."
+                                )
+                                activeCategory = "security"
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = KhataRoyalIndigo, contentColor = Color.White),
                         shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.weight(0.9f).height(48.dp).testTag("settings_sign_out_button")
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("settings_lock_app_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.size(4.dp))
-                        Text(language.pick("لاگ آؤٹ", "Log Out"), maxLines = 1, fontWeight = FontWeight.Bold)
+                        Text(language.pick("ایپ لاک کریں", "Lock App"), maxLines = 1, fontWeight = FontWeight.Bold)
                     }
                 }
             }

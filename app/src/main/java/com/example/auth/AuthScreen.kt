@@ -28,40 +28,31 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.CloudDone
-import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PersonOutline
+import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Policy
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +69,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.i18n.AppLanguage
 import com.example.i18n.pick
@@ -89,7 +79,6 @@ import com.example.ui.components.ShopLogoBadge
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.EmeraldPrimaryDark
 import com.example.ui.theme.GoldShimmer
-import com.example.ui.theme.SaffronSecondary
 
 private const val LEGAL_CONSENT_PREFS = "ahmad_bilal_legal_consent"
 private const val KEY_FIRST_TIME_LEGAL_ACCEPTED = "first_time_legal_accepted_v1"
@@ -111,23 +100,15 @@ private fun saveFirstTimeLegalAccepted(context: Context) {
 fun AuthScreen(
     language: AppLanguage,
     onToggleLanguage: () -> Unit,
-    onLocalOwnerLogin: () -> Unit,
-    onGoogleAuthSuccess: () -> Unit,
-    onGuestLogin: () -> Unit = {}
+    onSecuritySetupComplete: (pin: String, enableLock: Boolean) -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { lazy { CredentialManager.create(context) } }
+    val biometricSupported = remember(context) { ShopSecurityVault.canUseBiometric(context) }
 
-    var isSignUpMode by remember {
-        mutableStateOf(ShopSecurityVault.getRegisteredEmail(context).isBlank())
-    }
-    var ownerNameInput by remember { mutableStateOf(ShopSecurityVault.getRegisteredName(context)) }
-    var emailInput by remember { mutableStateOf(ShopSecurityVault.getRegisteredEmail(context)) }
-    var passwordInput by remember { mutableStateOf("") }
-    var stayLoggedIn by remember { mutableStateOf(ShopSecurityVault.isStayLoggedIn(context)) }
+    var pinInput by remember { mutableStateOf("") }
+    var confirmPinInput by remember { mutableStateOf("") }
+    var enableAppLock by remember { mutableStateOf(true) }
 
-    var isGoogleLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var legalAccepted by remember { mutableStateOf(hasAcceptedFirstTimeLegal(context)) }
     var showMandatoryConsentGate by remember { mutableStateOf(false) }
@@ -143,8 +124,23 @@ fun AuthScreen(
         }
     }
 
+    fun validatePins(): String? {
+        val cleanPin = pinInput.trim()
+        val cleanConfirm = confirmPinInput.trim()
+        return when {
+            !ShopSecurityVault.isPinValid(cleanPin) -> language.pick(
+                "براہِ کرم 4 ہندسوں کا خفیہ PIN درج کریں۔",
+                "Please enter a 4-digit security PIN."
+            )
+            cleanPin != cleanConfirm -> language.pick(
+                "دونوں PIN ایک جیسے نہیں ہیں — دوبارہ چیک کریں۔",
+                "Both PIN fields must match."
+            )
+            else -> null
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        // Rich full-bleed emerald & gold geometric illustration background
         AsyncBannerImage(
             resId = R.drawable.img_auth_backdrop_1796283674129,
             contentDescription = null,
@@ -212,13 +208,13 @@ fun AuthScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Storefront,
+                                imageVector = Icons.Default.Shield,
                                 contentDescription = null,
                                 tint = GoldShimmer,
                                 modifier = Modifier.size(15.dp)
                             )
                             Text(
-                                text = language.pick("پریمیم POS سوئٹ", "Premium Kiryana POS"),
+                                text = language.pick("بائیومیٹرک و PIN تحفظ", "Biometric & PIN Security"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
@@ -247,7 +243,7 @@ fun AuthScreen(
                     }
                 }
 
-                // Compact Executive Store Crest & Title
+                // Store Crest & Title
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -283,8 +279,8 @@ fun AuthScreen(
                     )
                     Text(
                         text = language.pick(
-                            "POS بلنگ • ڈیجیٹل کھاتہ • روزنامچہ • NFC راشن کارڈ",
-                            "Smart POS • Digital Khata • Cashbook • NFC Ration Card"
+                            "مکمل آف لائن و محفوظ — صرف فنگر پرنٹ اور 4 ہندسوں کا PIN",
+                            "100% Private Local Store — Fingerprint & 4-Digit PIN Only"
                         ),
                         style = MaterialTheme.typography.labelSmall,
                         color = GoldShimmer,
@@ -294,7 +290,7 @@ fun AuthScreen(
                     )
                 }
 
-                // Crisp High-Contrast Frosted Surface Auth Card
+                // High-Contrast Biometric & PIN Setup Card
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(24.dp),
@@ -308,99 +304,121 @@ fun AuthScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            SegmentedButton(
-                                selected = isSignUpMode,
-                                onClick = {
-                                    isSignUpMode = true
-                                    errorMessage = null
-                                },
-                                shape = SegmentedButtonDefaults.itemShape(0, 2)
-                            ) {
-                                Text(
-                                    text = language.pick("نیا اکاؤنٹ (Sign Up)", "Create Account"),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            }
-                            SegmentedButton(
-                                selected = !isSignUpMode,
-                                onClick = {
-                                    isSignUpMode = false
-                                    errorMessage = null
-                                },
-                                shape = SegmentedButtonDefaults.itemShape(1, 2)
-                            ) {
-                                Text(
-                                    text = language.pick("لاگ اِن (Sign In)", "Sign In"),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        if (isSignUpMode) {
-                            OutlinedTextField(
-                                value = ownerNameInput,
-                                onValueChange = { ownerNameInput = it },
-                                label = { Text(language.pick("دکاندار کا نام*", "Owner Name*"), maxLines = 1) },
-                                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = EmeraldPrimary) },
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = emailInput,
-                            onValueChange = { emailInput = it },
-                            label = { Text(language.pick("ای میل یا موبائل آئی ڈی*", "Email or Mobile ID*"), maxLines = 1) },
-                            leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, tint = EmeraldPrimary) },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        OutlinedTextField(
-                            value = passwordInput,
-                            onValueChange = { passwordInput = it },
-                            label = { Text(language.pick("پاس ورڈ (کم از کم 4 ہندسے)*", "Password (min 4 chars)*"), maxLines = 1) },
-                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = EmeraldPrimary) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
                         Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Surface(
+                                color = EmeraldPrimary.copy(alpha = 0.12f),
+                                shape = CircleShape,
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Fingerprint,
+                                        contentDescription = null,
+                                        tint = EmeraldPrimary,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = language.pick(
+                                        "دکان کی سیکیورٹی (بائیومیٹرک و PIN)",
+                                        "Shop Security Setup (Biometric & PIN)"
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = EmeraldPrimary
+                                )
+                                Text(
+                                    text = language.pick(
+                                        "گوگل اکاؤنٹ کے بغیر اپنا 4 ہندسوں کا PIN سیٹ کریں",
+                                        "No Google account needed — set your 4-digit shop PIN"
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        OutlinedTextField(
+                            value = pinInput,
+                            onValueChange = { raw ->
+                                pinInput = raw.filter { it.isDigit() }.take(4)
+                                errorMessage = null
+                            },
+                            label = { Text(language.pick("نیا 4 ہندسوں کا PIN*", "New 4-Digit PIN*"), maxLines = 1) },
+                            leadingIcon = { Icon(Icons.Default.Pin, contentDescription = null, tint = EmeraldPrimary) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { stayLoggedIn = !stayLoggedIn },
-                            verticalAlignment = Alignment.CenterVertically
+                                .testTag("setup_pin_input")
+                        )
+
+                        OutlinedTextField(
+                            value = confirmPinInput,
+                            onValueChange = { raw ->
+                                confirmPinInput = raw.filter { it.isDigit() }.take(4)
+                                errorMessage = null
+                            },
+                            label = { Text(language.pick("PIN کی تصدیق کریں*", "Confirm 4-Digit PIN*"), maxLines = 1) },
+                            leadingIcon = { Icon(Icons.Default.Pin, contentDescription = null, tint = EmeraldPrimary) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("setup_confirm_pin_input")
+                        )
+
+                        Surface(
+                            color = EmeraldPrimary.copy(alpha = 0.08f),
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.25f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { enableAppLock = !enableAppLock }
                         ) {
-                            Checkbox(
-                                checked = stayLoggedIn,
-                                onCheckedChange = { stayLoggedIn = it },
-                                colors = CheckboxDefaults.colors(checkedColor = EmeraldPrimary)
-                            )
-                            Text(
-                                text = language.pick(
-                                    "مجھے لاگ اِن رکھیں (Stay Logged In)",
-                                    "Remember Me (Stay Logged In)"
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = language.pick(
+                                            "ایپ لاک (فنگر پرنٹ + PIN) آن رکھیں",
+                                            "Lock App with Fingerprint & PIN"
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (biometricSupported) {
+                                            language.pick("فنگر پرنٹ سینسر تیار ہے", "Fingerprint sensor ready")
+                                        } else {
+                                            language.pick("4 ہندسوں کا PIN لاک فعال رہے گا", "4-Digit PIN lock active")
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Switch(
+                                    checked = enableAppLock,
+                                    onCheckedChange = { enableAppLock = it },
+                                    colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = EmeraldPrimary)
+                                )
+                            }
                         }
 
                         if (errorMessage != null) {
@@ -418,33 +436,15 @@ fun AuthScreen(
                             }
                         }
 
-                        // Primary CTA Button
                         Button(
                             onClick = {
-                                val email = emailInput.trim()
-                                val pass = passwordInput.trim()
-                                if (email.isBlank() || pass.length < 4) {
-                                    errorMessage = language.pick(
-                                        "براہِ کرم درست ای میل/آئی ڈی اور کم از کم 4 ہندسوں کا پاس ورڈ لکھیں۔",
-                                        "Please enter valid Email/ID and at least 4-character password."
-                                    )
-                                    return@Button
-                                }
-                                if (!isSignUpMode && !ShopSecurityVault.verifyLocalAccount(context, email, pass)) {
-                                    errorMessage = language.pick(
-                                        "غلط ای میل یا پاس ورڈ! اگر نیا اکاؤنٹ بنانا ہے تو اوپر «نیا اکاؤنٹ» منتخب کریں۔",
-                                        "Invalid Email or Password! Tap 'Create Account' above to sign up."
-                                    )
+                                val err = validatePins()
+                                if (err != null) {
+                                    errorMessage = err
                                     return@Button
                                 }
                                 requireLegalConsentFirst {
-                                    if (isSignUpMode) {
-                                        val name = ownerNameInput.trim().ifBlank { "Shop Owner" }
-                                        ShopSecurityVault.saveRegisteredAccount(context, name, email, pass)
-                                    }
-                                    ShopSecurityVault.setStayLoggedIn(context, stayLoggedIn)
-                                    ShopSecurityVault.setGuestMode(context, false)
-                                    onLocalOwnerLogin()
+                                    onSecuritySetupComplete(pinInput.trim(), enableAppLock)
                                 }
                             },
                             shape = RoundedCornerShape(14.dp),
@@ -455,107 +455,70 @@ fun AuthScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(50.dp)
-                                .testTag("local_owner_login_button")
+                                .testTag("setup_pin_save_button")
                         ) {
                             Icon(Icons.Default.Storefront, contentDescription = null, tint = GoldShimmer, modifier = Modifier.size(19.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = if (isSignUpMode) {
-                                    language.pick("اکاؤنٹ بنائیں اور دکان کھولیں", "Sign Up & Open Store")
-                                } else {
-                                    language.pick("لاگ اِن کریں اور دکان کھولیں", "Login & Open Store")
-                                },
+                                text = language.pick(
+                                    "PIN محفوظ کریں اور دکان کھولیں",
+                                    "Save PIN & Open Store"
+                                ),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.ExtraBold
                             )
                         }
 
-                        HorizontalDivider()
-
-                        // Compact Side-by-Side Google + Guest Buttons
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        if (biometricSupported) {
                             OutlinedButton(
                                 onClick = {
+                                    val err = validatePins()
+                                    if (err != null) {
+                                        errorMessage = err
+                                        return@OutlinedButton
+                                    }
                                     requireLegalConsentFirst {
-                                        errorMessage = null
-                                        isGoogleLoading = true
-                                        onGoogleSignInClicked(
+                                        ShopSecurityVault.launchBiometricPrompt(
                                             context = context,
-                                            credentialManager = credentialManager.value,
-                                            onAuthSuccess = {
-                                                isGoogleLoading = false
-                                                ShopSecurityVault.setStayLoggedIn(context, stayLoggedIn)
-                                                ShopSecurityVault.setGuestMode(context, false)
-                                                onGoogleAuthSuccess()
+                                            title = language.pick("فنگر پرنٹ کی تصدیق", "Verify Fingerprint"),
+                                            subtitle = language.pick(
+                                                "فنگر پرنٹ جوڑ کر دکان کھولیں",
+                                                "Scan fingerprint to link & open store"
+                                            ),
+                                            negativeButtonText = language.pick("منسوخ", "Cancel"),
+                                            onSuccess = {
+                                                onSecuritySetupComplete(pinInput.trim(), true)
                                             },
-                                            onAuthError = { _ ->
-                                                isGoogleLoading = false
-                                                errorMessage = language.pick(
-                                                    "اس ڈیوائس پر گوگل لاگ اِن دستیاب نہیں — اوپر ای میل/پاس ورڈ استعمال کریں۔",
-                                                    "Google Sign-In unavailable — use Email/Password above."
-                                                )
-                                            },
-                                            scope = scope,
-                                            onAuthCancelled = { isGoogleLoading = false }
+                                            onError = { bioErr ->
+                                                errorMessage = bioErr
+                                            }
                                         )
                                     }
                                 },
-                                enabled = !isGoogleLoading,
                                 shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.2.dp, SaffronSecondary),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                border = BorderStroke(1.2.dp, EmeraldPrimary),
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .fillMaxWidth()
                                     .height(48.dp)
-                                    .testTag("google_sign_in_button")
+                                    .testTag("setup_biometric_verify_button")
                             ) {
-                                if (isGoogleLoading) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                } else {
-                                    Icon(Icons.Default.CloudDone, contentDescription = null, tint = SaffronSecondary, modifier = Modifier.size(17.dp))
-                                    Spacer(Modifier.width(5.dp))
-                                    Text(
-                                        text = language.pick("گوگل لاگ اِن", "Google"),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = SaffronSecondary,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-
-                            FilledTonalButton(
-                                onClick = {
-                                    requireLegalConsentFirst {
-                                        ShopSecurityVault.setGuestMode(context, true)
-                                        ShopSecurityVault.setStayLoggedIn(context, false)
-                                        onGuestLogin()
-                                    }
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(48.dp)
-                                    .testTag("guest_mode_login_button")
-                            ) {
-                                Icon(Icons.Default.PersonOutline, contentDescription = null, modifier = Modifier.size(17.dp))
-                                Spacer(Modifier.width(5.dp))
+                                Icon(Icons.Default.Fingerprint, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = language.pick("گیسٹ موڈ", "Guest Mode"),
+                                    text = language.pick(
+                                        "فنگر پرنٹ اسکین کر کے دکان کھولیں",
+                                        "Verify Fingerprint & Open Store"
+                                    ),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1
+                                    color = EmeraldPrimary
                                 )
                             }
                         }
                     }
                 }
 
-                // Compact Bottom Legal Links on Dark Translucent Pill
+                // Compact Bottom Legal Links
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.Center,

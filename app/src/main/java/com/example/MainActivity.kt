@@ -73,7 +73,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -85,12 +84,9 @@ import com.example.auth.AuthScreen
 import com.example.auth.FingerprintAppLockScreen
 import com.example.auth.ForceUpdateGateDialog
 import com.example.auth.ShopSecurityVault
-import com.example.auth.UserInstallTracker
-import com.example.auth.attemptAutoSignIn
-import com.example.auth.onGoogleSignInClicked
-import com.example.auth.signOutShopAccount
 import com.example.data.DailyCashType
 import com.example.data.DailyPaymentSource
+import com.example.data.DraftBillStorage
 import com.example.data.Order
 import com.example.data.RationCardBill
 import com.example.data.ShopPreferences
@@ -132,8 +128,6 @@ import com.example.ui.theme.GoldShimmer
 import com.example.ui.theme.KiryanaTheme
 import com.example.ui.theme.ProfitGreen
 import com.example.viewmodel.ShopViewModel
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -186,6 +180,7 @@ class MainActivity : FragmentActivity() {
         val repository = ShopRepository(appCtx)
         val networkMonitor = NetworkMonitor(appCtx)
         val bluetoothPrinterManager = BluetoothPrinterManager(appCtx)
+        val draftStorage = DraftBillStorage(appCtx)
 
         val factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
@@ -194,7 +189,8 @@ class MainActivity : FragmentActivity() {
                     repository = repository,
                     preferences = preferences,
                     networkMonitor = networkMonitor,
-                    bluetoothPrinterManager = bluetoothPrinterManager
+                    bluetoothPrinterManager = bluetoothPrinterManager,
+                    draftStorage = draftStorage
                 ) as T
             }
         }
@@ -244,7 +240,6 @@ fun KiryanaShopApp(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val isOnline by viewModel.isOnline.collectAsStateWithLifecycle()
@@ -267,6 +262,7 @@ fun KiryanaShopApp(
     val selectedCustomer by viewModel.selectedCustomer.collectAsStateWithLifecycle()
     val manualCustomerName by viewModel.manualCustomerName.collectAsStateWithLifecycle()
     val manualCustomerPhone by viewModel.manualCustomerPhone.collectAsStateWithLifecycle()
+    val rationDraft by viewModel.rationDraft.collectAsStateWithLifecycle()
 
     val scannedNfcCard by viewModel.scannedNfcCard.collectAsStateWithLifecycle()
     val activeReceiptOrder by viewModel.activeReceiptOrder.collectAsStateWithLifecycle()
@@ -302,57 +298,37 @@ fun KiryanaShopApp(
     }
 
     val language = settings.language
-    var currentDestination by rememberSaveable { mutableStateOf(ShopDestination.HOME) }
-    var showBusinessSetup by rememberSaveable { mutableStateOf(false) }
-
-    var isAuthenticated by remember {
+    var currentDestination by rememberSaveable {
         mutableStateOf(
-            Firebase.auth.currentUser != null ||
-                settings.localOwnerLoggedIn ||
-                ShopSecurityVault.isGuestMode(context)
+            if (rationDraft.shouldResumeBillingDestination()) ShopDestination.RATION_CARD
+            else ShopDestination.HOME
         )
     }
-    var userEmail by remember { mutableStateOf(Firebase.auth.currentUser?.email) }
+    var showBusinessSetup by rememberSaveable { mutableStateOf(false) }
+
+    var isSecurityConfigured by remember {
+        mutableStateOf(ShopSecurityVault.isSecuritySetupDone(context))
+    }
     var isBiometricUnlocked by remember {
         mutableStateOf(!ShopSecurityVault.isFingerprintLockEnabled(context))
     }
 
-    // Sync local auth state on initial DataStore emission & silent Google Sign-In
-    LaunchedEffect(settings.localOwnerLoggedIn) {
-        val hasFirebaseUser = Firebase.auth.currentUser != null
-        userEmail = Firebase.auth.currentUser?.email
-        if (hasFirebaseUser || settings.localOwnerLoggedIn || ShopSecurityVault.isGuestMode(context)) {
-            isAuthenticated = true
-        } else if (ShopSecurityVault.isStayLoggedIn(context)) {
-            attemptAutoSignIn(
-                context = context,
-                credentialManager = credentialManager,
-                onAuthSuccess = {
-                    userEmail = Firebase.auth.currentUser?.email
-                    isAuthenticated = true
-                    scope.launch { preferences.setLocalOwnerLoggedIn(true) }
-                },
-                onUnauthenticated = {},
-                scope = scope
-            )
+    // Keep local owner status marked once Biometric & PIN setup is completed
+    LaunchedEffect(isSecurityConfigured) {
+        if (isSecurityConfigured && !settings.localOwnerLoggedIn) {
+            scope.launch { preferences.setLocalOwnerLoggedIn(true) }
         }
     }
 
-    // Record install / sign-up telemetry when authenticated
-    LaunchedEffect(isAuthenticated, userEmail) {
-        if (isAuthenticated && isOnline) {
-            UserInstallTracker.recordSignUp(
-                storeName = settings.storeNameEnglish,
-                phone = settings.shopPhone
-            )
-        }
-    }
-
-    // Re-lock app when going to background if fingerprint lock is enabled
+    // Re-lock app when going to background if Biometric / PIN lock is enabled
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && ShopSecurityVault.isFingerprintLockEnabled(context)) {
+            if (
+                event == Lifecycle.Event.ON_STOP &&
+                ShopSecurityVault.isSecuritySetupDone(context) &&
+                ShopSecurityVault.isFingerprintLockEnabled(context)
+            ) {
                 isBiometricUnlocked = false
             }
         }
@@ -377,9 +353,12 @@ fun KiryanaShopApp(
         onDispose { profilePrefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
-    // Automatically jump to POS Card screen whenever NFC card is tapped
-    LaunchedEffect(scannedNfcCard?.scannedAtMs) {
-        if (scannedNfcCard != null && isAuthenticated && isBiometricUnlocked) {
+    // Automatically jump to POS Card screen whenever a new NFC/QR card scan arrives
+    var navigatedForScanAtMs by rememberSaveable { mutableStateOf(0L) }
+    LaunchedEffect(scannedNfcCard?.scannedAtMs, isSecurityConfigured, isBiometricUnlocked) {
+        val scanTs = scannedNfcCard?.scannedAtMs ?: 0L
+        if (scanTs > 0L && scanTs != navigatedForScanAtMs && isSecurityConfigured && isBiometricUnlocked) {
+            navigatedForScanAtMs = scanTs
             currentDestination = ShopDestination.RATION_CARD
         }
     }
@@ -411,27 +390,17 @@ fun KiryanaShopApp(
             )
 
             when {
-                !isAuthenticated -> {
+                !isSecurityConfigured -> {
                     AuthScreen(
                         language = language,
                         onToggleLanguage = { viewModel.toggleLanguage() },
-                        onLocalOwnerLogin = {
-                            ShopSecurityVault.setGuestMode(context, false)
-                            isAuthenticated = true
+                        onSecuritySetupComplete = { pin, enableLock ->
+                            ShopSecurityVault.setBackupPin(context, pin)
+                            ShopSecurityVault.setFingerprintLockEnabled(context, enableLock)
+                            ShopSecurityVault.setSecuritySetupDone(context, true)
+                            isSecurityConfigured = true
                             isBiometricUnlocked = true
                             scope.launch { preferences.setLocalOwnerLoggedIn(true) }
-                        },
-                        onGoogleAuthSuccess = {
-                            ShopSecurityVault.setGuestMode(context, false)
-                            userEmail = Firebase.auth.currentUser?.email
-                            isAuthenticated = true
-                            isBiometricUnlocked = true
-                            scope.launch { preferences.setLocalOwnerLoggedIn(true) }
-                        },
-                        onGuestLogin = {
-                            ShopSecurityVault.setGuestMode(context, true)
-                            isAuthenticated = true
-                            isBiometricUnlocked = true
                         }
                     )
                 }
@@ -440,12 +409,7 @@ fun KiryanaShopApp(
                     FingerprintAppLockScreen(
                         language = language,
                         shopTitle = language.pick(settings.storeNameUrdu, settings.storeNameEnglish),
-                        onUnlocked = { isBiometricUnlocked = true },
-                        onSwitchToLoginScreen = {
-                            ShopSecurityVault.setGuestMode(context, false)
-                            isAuthenticated = false
-                            scope.launch { preferences.setLocalOwnerLoggedIn(false) }
-                        }
+                        onUnlocked = { isBiometricUnlocked = true }
                     )
                 }
 
@@ -502,6 +466,9 @@ fun KiryanaShopApp(
                         targetValue = activePalette.topBarColor,
                         label = "topBarColor"
                     )
+
+                    val isFullScreenRationBilling = currentDestination == ShopDestination.RATION_CARD &&
+                        rationDraft.shouldResumeBillingDestination()
 
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val useNavigationRail = maxWidth >= 840.dp
@@ -624,13 +591,15 @@ fun KiryanaShopApp(
                                             }
                                         }
                                     )
-                                    LiveMarketRateTicker(
-                                        language = language,
-                                        settings = settings,
-                                        products = products,
-                                        isLiveAutoSyncOn = liveRatesEnabled,
-                                        onSyncRates = { viewModel.syncGujratMarketRates() }
-                                    )
+                                    if (!isFullScreenRationBilling) {
+                                        LiveMarketRateTicker(
+                                            language = language,
+                                            settings = settings,
+                                            products = products,
+                                            isLiveAutoSyncOn = liveRatesEnabled,
+                                            onSyncRates = { viewModel.syncGujratMarketRates() }
+                                        )
+                                    }
                                     if (isBusy) {
                                         LinearProgressIndicator(
                                             modifier = Modifier
@@ -642,7 +611,7 @@ fun KiryanaShopApp(
                                 }
                             },
                             bottomBar = {
-                                if (!useNavigationRail) {
+                                if (!useNavigationRail && !isFullScreenRationBilling) {
                                     NavigationBar(
                                         containerColor = MaterialTheme.colorScheme.surface,
                                         tonalElevation = 6.dp
@@ -678,7 +647,7 @@ fun KiryanaShopApp(
                                     .fillMaxSize()
                                     .padding(innerPadding)
                             ) {
-                                if (useNavigationRail) {
+                                if (useNavigationRail && !isFullScreenRationBilling) {
                                     NavigationRail(
                                         modifier = Modifier
                                             .fillMaxHeight()
@@ -803,7 +772,17 @@ fun KiryanaShopApp(
                                                     showQrPaymentModal = true
                                                 },
                                                 lowStockProducts = lowStockProducts,
-                                                onOpenLowStockReport = { showLowStockReport = true }
+                                                onOpenLowStockReport = { showLowStockReport = true },
+                                                draft = rationDraft,
+                                                onUpdateDraft = viewModel::updateRationDraft,
+                                                onOpenBillingPage = viewModel::openRationBillingPage,
+                                                onCloseBillingPage = viewModel::closeRationBillingPage,
+                                                onAddOrIncrementCart = viewModel::addOrIncrementRationCart,
+                                                onSetCartQuantity = viewModel::setRationCartItemQuantity,
+                                                onSetCartCustomPrice = viewModel::setRationCartItemCustomPrice,
+                                                onLoadStandard3000Pack = viewModel::loadStandard3000RationPack,
+                                                onClearCartOnly = viewModel::clearRationCartOnly,
+                                                onDiscardDraft = viewModel::discardRationDraft
                                             )
                                         }
 
@@ -872,33 +851,8 @@ fun KiryanaShopApp(
                                             SettingsScreen(
                                                 language = language,
                                                 settings = settings,
-                                                isOnline = isOnline,
-                                                userEmail = userEmail,
                                                 pairedPrinters = pairedPrinters,
                                                 onToggleLanguage = viewModel::toggleLanguage,
-                                                onConnectGoogleAccount = {
-                                                    onGoogleSignInClicked(
-                                                        context = context,
-                                                        credentialManager = credentialManager,
-                                                        onAuthSuccess = {
-                                                            userEmail = Firebase.auth.currentUser?.email
-                                                            ShopSecurityVault.setGuestMode(context, false)
-                                                            scope.launch { preferences.setLocalOwnerLoggedIn(true) }
-                                                            viewModel.postMessage(
-                                                                language.pick(
-                                                                    "گوگل اکاؤنٹ منسلک ہو گیا!",
-                                                                    "Google account connected!"
-                                                                )
-                                                            )
-                                                        },
-                                                        onAuthError = { err ->
-                                                            viewModel.postMessage(err)
-                                                        },
-                                                        scope = scope
-                                                    )
-                                                },
-                                                onBackupToCloudNow = viewModel::backupLocalToCloud,
-                                                onRestoreFromCloudNow = viewModel::restoreCloudToLocal,
                                                 onSyncGujratRates = viewModel::syncGujratMarketRates,
                                                 onUpdateDefaultMargin = viewModel::updateDefaultMargin,
                                                 onUpdateShopPhone = viewModel::updateShopPhone,
@@ -907,18 +861,7 @@ fun KiryanaShopApp(
                                                 onSelectBluetoothPrinter = viewModel::selectBluetoothPrinter,
                                                 onTestBluetoothPrint = viewModel::printBluetoothTestSlip,
                                                 onOpenRationFund = { currentDestination = ShopDestination.RATION_FUND },
-                                                onSignOut = {
-                                                    signOutShopAccount(
-                                                        credentialManager = credentialManager,
-                                                        scope = scope,
-                                                        onSignOutComplete = {
-                                                            ShopSecurityVault.setGuestMode(context, false)
-                                                            userEmail = null
-                                                            isAuthenticated = false
-                                                            scope.launch { preferences.setLocalOwnerLoggedIn(false) }
-                                                        }
-                                                    )
-                                                },
+                                                onLockAppNow = { isBiometricUnlocked = false },
                                                 onUpdateShopLocation = viewModel::updateShopGpsLocation,
                                                 onOpenBusinessSetup = { showBusinessSetup = true }
                                             )
