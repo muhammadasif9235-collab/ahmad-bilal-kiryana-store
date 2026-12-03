@@ -122,6 +122,7 @@ import com.example.ui.screens.MaryamRationCardScreen
 import com.example.ui.screens.RationFundScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StockScreen
+import com.example.ui.screens.getSavedShopPhotoPath
 import com.example.ui.screens.isManualRoznamchaEntry
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldShimmer
@@ -306,30 +307,26 @@ fun KiryanaShopApp(
     }
     var showBusinessSetup by rememberSaveable { mutableStateOf(false) }
 
-    var isSecurityConfigured by remember {
-        mutableStateOf(ShopSecurityVault.isSecuritySetupDone(context))
+    var isAppUnlocked by remember {
+        mutableStateOf(!ShopSecurityVault.isAppLockEnabled(context))
     }
-    var isBiometricUnlocked by remember {
-        mutableStateOf(!ShopSecurityVault.isFingerprintLockEnabled(context))
+    var showEntrySplash by rememberSaveable {
+        mutableStateOf(!ShopSecurityVault.isAppLockEnabled(context))
     }
 
-    // Keep local owner status marked once Biometric & PIN setup is completed
-    LaunchedEffect(isSecurityConfigured) {
-        if (isSecurityConfigured && !settings.localOwnerLoggedIn) {
+    // Ensure local owner status stays marked cleanly without blocking entry
+    LaunchedEffect(Unit) {
+        if (!settings.localOwnerLoggedIn) {
             scope.launch { preferences.setLocalOwnerLoggedIn(true) }
         }
     }
 
-    // Re-lock app when going to background if Biometric / PIN lock is enabled
+    // Re-lock app when going to background ONLY if user has enabled PIN or Biometric lock in Settings
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (
-                event == Lifecycle.Event.ON_STOP &&
-                ShopSecurityVault.isSecuritySetupDone(context) &&
-                ShopSecurityVault.isFingerprintLockEnabled(context)
-            ) {
-                isBiometricUnlocked = false
+            if (event == Lifecycle.Event.ON_STOP && ShopSecurityVault.isAppLockEnabled(context)) {
+                isAppUnlocked = false
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -355,10 +352,11 @@ fun KiryanaShopApp(
 
     // Automatically jump to POS Card screen whenever a new NFC/QR card scan arrives
     var navigatedForScanAtMs by rememberSaveable { mutableStateOf(0L) }
-    LaunchedEffect(scannedNfcCard?.scannedAtMs, isSecurityConfigured, isBiometricUnlocked) {
+    LaunchedEffect(scannedNfcCard?.scannedAtMs, isAppUnlocked) {
         val scanTs = scannedNfcCard?.scannedAtMs ?: 0L
-        if (scanTs > 0L && scanTs != navigatedForScanAtMs && isSecurityConfigured && isBiometricUnlocked) {
+        if (scanTs > 0L && scanTs != navigatedForScanAtMs && isAppUnlocked) {
             navigatedForScanAtMs = scanTs
+            showEntrySplash = false
             currentDestination = ShopDestination.RATION_CARD
         }
     }
@@ -390,26 +388,22 @@ fun KiryanaShopApp(
             )
 
             when {
-                !isSecurityConfigured -> {
-                    AuthScreen(
+                ShopSecurityVault.isAppLockEnabled(context) && !isAppUnlocked -> {
+                    FingerprintAppLockScreen(
                         language = language,
-                        onToggleLanguage = { viewModel.toggleLanguage() },
-                        onSecuritySetupComplete = { pin, enableLock ->
-                            ShopSecurityVault.setBackupPin(context, pin)
-                            ShopSecurityVault.setFingerprintLockEnabled(context, enableLock)
-                            ShopSecurityVault.setSecuritySetupDone(context, true)
-                            isSecurityConfigured = true
-                            isBiometricUnlocked = true
-                            scope.launch { preferences.setLocalOwnerLoggedIn(true) }
+                        shopTitle = language.pick(settings.storeNameUrdu, settings.storeNameEnglish),
+                        customPhotoPath = getSavedShopPhotoPath(context),
+                        onUnlocked = {
+                            isAppUnlocked = true
+                            showEntrySplash = false
                         }
                     )
                 }
 
-                ShopSecurityVault.isFingerprintLockEnabled(context) && !isBiometricUnlocked -> {
-                    FingerprintAppLockScreen(
-                        language = language,
-                        shopTitle = language.pick(settings.storeNameUrdu, settings.storeNameEnglish),
-                        onUnlocked = { isBiometricUnlocked = true }
+                showEntrySplash -> {
+                    AuthScreen(
+                        customPhotoPath = getSavedShopPhotoPath(context),
+                        onContinue = { showEntrySplash = false }
                     )
                 }
 
@@ -861,7 +855,11 @@ fun KiryanaShopApp(
                                                 onSelectBluetoothPrinter = viewModel::selectBluetoothPrinter,
                                                 onTestBluetoothPrint = viewModel::printBluetoothTestSlip,
                                                 onOpenRationFund = { currentDestination = ShopDestination.RATION_FUND },
-                                                onLockAppNow = { isBiometricUnlocked = false },
+                                                onLockAppNow = {
+                                                    if (ShopSecurityVault.isAppLockEnabled(context)) {
+                                                        isAppUnlocked = false
+                                                    }
+                                                },
                                                 onUpdateShopLocation = viewModel::updateShopGpsLocation,
                                                 onOpenBusinessSetup = { showBusinessSetup = true }
                                             )

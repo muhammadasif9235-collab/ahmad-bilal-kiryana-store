@@ -16,7 +16,17 @@ import org.robolectric.annotation.Config
 class BiometricPinSecurityTest {
 
     @Test
-    fun pinValidationAndVaultPersistence_workForBiometricAndPinOnlyAuth() {
+    fun freshInstall_hasNoLockEnabledUntilConfiguredInSettings() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        assertFalse(ShopSecurityVault.isPinConfigured(context))
+        assertFalse(ShopSecurityVault.isPinLockEnabled(context))
+        assertFalse(ShopSecurityVault.isBiometricLockEnabled(context))
+        assertFalse(ShopSecurityVault.isAppLockEnabled(context))
+    }
+
+    @Test
+    fun pinAndBiometricSettingsToggles_controlAppLockCleanly() {
         val context = ApplicationProvider.getApplicationContext<Context>()
 
         assertTrue(ShopSecurityVault.isPinValid("1234"))
@@ -24,21 +34,23 @@ class BiometricPinSecurityTest {
         assertFalse(ShopSecurityVault.isPinValid("12a4"))
         assertFalse(ShopSecurityVault.isPinValid(""))
 
-        assertFalse(ShopSecurityVault.isPinConfigured(context))
-        assertFalse(ShopSecurityVault.isSecuritySetupDone(context))
-
+        // Enabling PIN in Settings enables lock and verifies PIN
         ShopSecurityVault.setBackupPin(context, "4829")
-        ShopSecurityVault.setFingerprintLockEnabled(context, true)
-        ShopSecurityVault.setSecuritySetupDone(context, true)
-
         assertTrue(ShopSecurityVault.isPinConfigured(context))
-        assertTrue(ShopSecurityVault.isSecuritySetupDone(context))
-        assertTrue(ShopSecurityVault.isFingerprintLockEnabled(context))
+        assertTrue(ShopSecurityVault.isPinLockEnabled(context))
+        assertTrue(ShopSecurityVault.isAppLockEnabled(context))
         assertEquals("4829", ShopSecurityVault.getBackupPin(context))
         assertTrue(ShopSecurityVault.verifyPin(context, "4829"))
         assertFalse(ShopSecurityVault.verifyPin(context, "0000"))
 
-        ShopSecurityVault.setFingerprintLockEnabled(context, false)
-        assertFalse(ShopSecurityVault.isFingerprintLockEnabled(context))
+        // Disabling PIN lock in Settings turns app lock back off when biometric is off
+        ShopSecurityVault.setPinLockEnabled(context, false)
+        assertFalse(ShopSecurityVault.isPinLockEnabled(context))
+        assertFalse(ShopSecurityVault.isAppLockEnabled(context))
+
+        // Clearing PIN removes saved PIN completely
+        ShopSecurityVault.clearBackupPin(context)
+        assertFalse(ShopSecurityVault.isPinConfigured(context))
+        assertEquals("", ShopSecurityVault.getBackupPin(context))
     }
 }

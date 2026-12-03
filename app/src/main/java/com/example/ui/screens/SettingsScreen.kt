@@ -228,10 +228,13 @@ fun SettingsScreen(
     var activeLegalTab by remember { mutableStateOf<LegalDocumentTab?>(null) }
 
     val biometricSupported = remember(context) { ShopSecurityVault.canUseBiometric(context) }
-    var fingerprintEnabled by remember { mutableStateOf(ShopSecurityVault.isFingerprintLockEnabled(context)) }
+    var biometricEnabled by remember { mutableStateOf(ShopSecurityVault.isBiometricLockEnabled(context)) }
+    var pinLockEnabled by remember { mutableStateOf(ShopSecurityVault.isPinLockEnabled(context)) }
     var backupPinInput by remember { mutableStateOf(ShopSecurityVault.getBackupPin(context)) }
     var securityNotice by remember { mutableStateOf<String?>(null) }
     var securityError by remember { mutableStateOf<String?>(null) }
+    val anyLockEnabled = (pinLockEnabled && ShopSecurityVault.isPinConfigured(context)) ||
+        (biometricEnabled && biometricSupported)
 
     fun detectAndSaveShopGps() {
         if (isDetectingShopGps) return
@@ -388,71 +391,162 @@ fun SettingsScreen(
                             }
 
                             "security" -> {
-                                Text(
-                                    text = language.pick(
-                                        "بائیومیٹرک (فنگر پرنٹ) اور 4 ہندسوں کا PIN مکمل طور پر آف لائن محفوظ ہے۔",
-                                        "Biometric (Fingerprint) and 4-Digit PIN security works 100% locally on this phone."
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ProfitGreen
-                                )
+                                Surface(
+                                    color = if (anyLockEnabled) ProfitGreen.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = when {
+                                            biometricEnabled && biometricSupported && pinLockEnabled -> language.pick(
+                                                "سیکیورٹی فعال: بائیومیٹرک (فنگر پرنٹ) اور 4 ہندسوں کا PIN دونوں آن ہیں۔",
+                                                "Lock Active: Both Biometric (Fingerprint) and 4-Digit PIN are enabled."
+                                            )
+                                            biometricEnabled && biometricSupported -> language.pick(
+                                                "سیکیورٹی فعال: صرف بائیومیٹرک (فنگر پرنٹ) لاک آن ہے۔",
+                                                "Lock Active: Biometric (Fingerprint) lock is enabled."
+                                            )
+                                            pinLockEnabled -> language.pick(
+                                                "سیکیورٹی فعال: 4 ہندسوں کا PIN لاک آن ہے۔",
+                                                "Lock Active: 4-Digit PIN lock is enabled."
+                                            )
+                                            else -> language.pick(
+                                                "ابھی کوئی لاک آن نہیں — نیچے سے PIN یا بائیومیٹرک فعال کریں۔",
+                                                "No app lock active — enable PIN or Biometric lock below."
+                                            )
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (anyLockEnabled) ProfitGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                    )
+                                }
+
+                                // 1. Biometric / Fingerprint Lock Toggle
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = language.pick(
-                                            "ایپ کھولتے یا بند کرتے وقت بائیومیٹرک / PIN لاک مانگیں",
-                                            "Require Biometric / PIN lock on app launch & resume"
-                                        ),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = language.pick(
+                                                "بائیومیٹرک / فنگر پرنٹ لاک",
+                                                "Biometric / Fingerprint Lock"
+                                            ),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = if (biometricSupported) {
+                                                language.pick(
+                                                    "ایپ کھولنے پر فنگر پرنٹ اسکین مانگیں",
+                                                    "Require fingerprint when opening app"
+                                                )
+                                            } else {
+                                                language.pick(
+                                                    "اس ڈیوائس پر فنگر پرنٹ رجسٹر نہیں",
+                                                    "No fingerprint enrolled on this device"
+                                                )
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                     Switch(
-                                        checked = fingerprintEnabled,
+                                        checked = biometricEnabled && biometricSupported,
                                         onCheckedChange = { wantEnable ->
                                             securityError = null
+                                            securityNotice = null
                                             if (wantEnable) {
-                                                if (!ShopSecurityVault.isPinConfigured(context) && !biometricSupported) {
+                                                if (!biometricSupported) {
                                                     securityError = language.pick(
-                                                        "پہلے نیچے 4 ہندسوں کا PIN محفوظ کریں۔",
-                                                        "Please save a 4-digit PIN below first."
+                                                        "پہلے فون کی سیٹنگز میں فنگر پرنٹ شامل کریں، یا نیچے 4 ہندسوں کا PIN استعمال کریں۔",
+                                                        "Enroll a fingerprint in device Settings first, or use the 4-Digit PIN below."
                                                     )
-                                                } else if (biometricSupported) {
+                                                } else {
                                                     ShopSecurityVault.launchBiometricPrompt(
                                                         context = context,
                                                         title = language.pick("فنگر پرنٹ تصدیق", "Verify Fingerprint"),
-                                                        subtitle = language.pick("بائیومیٹرک لاک فعال کرنے کے لیے انگلی لگائیں", "Touch sensor to enable lock"),
-                                                        negativeButtonText = language.pick("PIN استعمال کریں", "Use PIN"),
+                                                        subtitle = language.pick("بائیومیٹرک لاک آن کرنے کے لیے انگلی لگائیں", "Touch sensor to enable biometric lock"),
+                                                        negativeButtonText = language.pick("منسوخ", "Cancel"),
                                                         onSuccess = {
-                                                            fingerprintEnabled = true
-                                                            ShopSecurityVault.setFingerprintLockEnabled(context, true)
-                                                            securityNotice = language.pick("بائیومیٹرک و PIN لاک آن ہو گیا!", "Biometric & PIN lock enabled!")
+                                                            biometricEnabled = true
+                                                            ShopSecurityVault.setBiometricLockEnabled(context, true)
+                                                            securityNotice = language.pick("بائیومیٹرک لاک آن ہو گیا!", "Biometric lock enabled!")
                                                         },
                                                         onError = { err -> securityError = err },
-                                                        onFallbackToPin = {
-                                                            if (ShopSecurityVault.isPinConfigured(context)) {
-                                                                fingerprintEnabled = true
-                                                                ShopSecurityVault.setFingerprintLockEnabled(context, true)
-                                                                securityNotice = language.pick("PIN لاک آن ہو گیا!", "PIN lock enabled!")
-                                                            }
-                                                        }
+                                                        onFallbackToPin = { securityError = null }
                                                     )
-                                                } else {
-                                                    fingerprintEnabled = true
-                                                    ShopSecurityVault.setFingerprintLockEnabled(context, true)
-                                                    securityNotice = language.pick("4 ہندسوں کا PIN لاک آن ہو گیا!", "4-Digit PIN lock enabled!")
                                                 }
                                             } else {
-                                                fingerprintEnabled = false
-                                                ShopSecurityVault.setFingerprintLockEnabled(context, false)
-                                                securityNotice = language.pick("ایپ لاک بند کر دیا گیا۔", "App Lock disabled.")
+                                                biometricEnabled = false
+                                                ShopSecurityVault.setBiometricLockEnabled(context, false)
+                                                securityNotice = language.pick("بائیومیٹرک لاک بند کر دیا گیا۔", "Biometric lock disabled.")
                                             }
                                         },
                                         modifier = Modifier.testTag("settings_biometric_switch")
                                     )
                                 }
+
+                                HorizontalDivider()
+
+                                // 2. 4-Digit PIN Lock Toggle
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = language.pick("4 ہندسوں کا PIN لاک", "4-Digit PIN Lock"),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = if (ShopSecurityVault.isPinConfigured(context)) {
+                                                language.pick("PIN سیٹ ہے — آن یا آف کریں", "PIN saved — toggle lock ON or OFF")
+                                            } else {
+                                                language.pick("نیچے 4 ہندسوں کا PIN درج کر کے محفوظ کریں", "Enter and save a 4-digit PIN below")
+                                            },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = pinLockEnabled,
+                                        onCheckedChange = { wantEnable ->
+                                            securityError = null
+                                            securityNotice = null
+                                            if (wantEnable) {
+                                                when {
+                                                    ShopSecurityVault.isPinConfigured(context) -> {
+                                                        pinLockEnabled = true
+                                                        ShopSecurityVault.setPinLockEnabled(context, true)
+                                                        securityNotice = language.pick("PIN لاک آن ہو گیا!", "PIN lock enabled!")
+                                                    }
+                                                    ShopSecurityVault.isPinValid(backupPinInput) -> {
+                                                        ShopSecurityVault.setBackupPin(context, backupPinInput)
+                                                        pinLockEnabled = true
+                                                        securityNotice = language.pick("4 ہندسوں کا PIN محفوظ اور آن ہو گیا!", "4-Digit PIN saved & enabled!")
+                                                    }
+                                                    else -> {
+                                                        securityError = language.pick(
+                                                            "پہلے نیچے 4 ہندسوں کا PIN لکھ کر محفوظ دبائیں۔",
+                                                            "Enter a 4-digit PIN below and tap Save first."
+                                                        )
+                                                    }
+                                                }
+                                            } else {
+                                                pinLockEnabled = false
+                                                ShopSecurityVault.setPinLockEnabled(context, false)
+                                                securityNotice = language.pick("PIN لاک بند کر دیا گیا۔", "PIN lock disabled.")
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("settings_pin_lock_switch")
+                                    )
+                                }
+
                                 Row(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
@@ -464,7 +558,7 @@ fun SettingsScreen(
                                             securityError = null
                                             securityNotice = null
                                         },
-                                        label = { Text(language.pick("4 ہندسوں کا PIN", "4-Digit PIN")) },
+                                        label = { Text(language.pick("4 ہندسوں کا PIN سیٹ/تبدیل کریں", "Set / Change 4-Digit PIN")) },
                                         leadingIcon = { Icon(Icons.Default.Pin, contentDescription = null) },
                                         visualTransformation = PasswordVisualTransformation(),
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -477,9 +571,9 @@ fun SettingsScreen(
                                         onClick = {
                                             if (ShopSecurityVault.isPinValid(backupPinInput)) {
                                                 ShopSecurityVault.setBackupPin(context, backupPinInput)
-                                                ShopSecurityVault.setSecuritySetupDone(context, true)
+                                                pinLockEnabled = true
                                                 securityError = null
-                                                securityNotice = language.pick("4 ہندسوں کا PIN محفوظ ہو گیا!", "4-Digit PIN saved!")
+                                                securityNotice = language.pick("4 ہندسوں کا PIN محفوظ اور فعال ہو گیا!", "4-Digit PIN saved & enabled!")
                                             } else {
                                                 securityNotice = null
                                                 securityError = language.pick("پورے 4 ہندسے درج کریں!", "Enter exactly 4 digits!")
@@ -490,6 +584,22 @@ fun SettingsScreen(
                                         Text(language.pick("محفوظ", "Save"))
                                     }
                                 }
+
+                                if (ShopSecurityVault.isPinConfigured(context)) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            ShopSecurityVault.clearBackupPin(context)
+                                            backupPinInput = ""
+                                            pinLockEnabled = false
+                                            securityError = null
+                                            securityNotice = language.pick("PIN ختم کر دیا گیا۔", "4-Digit PIN removed.")
+                                        },
+                                        modifier = Modifier.fillMaxWidth().height(46.dp).testTag("settings_clear_pin_button")
+                                    ) {
+                                        Text(language.pick("PIN ختم کریں", "Remove PIN Lock"), color = UdharCrimson)
+                                    }
+                                }
+
                                 if (biometricSupported) {
                                     OutlinedButton(
                                         onClick = {
@@ -512,13 +622,9 @@ fun SettingsScreen(
                                         Text(language.pick("فنگر پرنٹ ٹیسٹ کریں", "Test Fingerprint Sensor"))
                                     }
                                 }
-                                if (ShopSecurityVault.isPinConfigured(context) || biometricSupported) {
+                                if (anyLockEnabled) {
                                     Button(
-                                        onClick = {
-                                            fingerprintEnabled = true
-                                            ShopSecurityVault.setFingerprintLockEnabled(context, true)
-                                            onLockAppNow()
-                                        },
+                                        onClick = { onLockAppNow() },
                                         colors = ButtonDefaults.buttonColors(containerColor = KhataRoyalIndigo, contentColor = Color.White),
                                         modifier = Modifier.fillMaxWidth().height(48.dp)
                                     ) {
@@ -754,7 +860,12 @@ fun SettingsScreen(
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             SettingsCategoryTile(
                                 title = language.pick("بائیومیٹرک / PIN", "Biometric / PIN"),
-                                subtitle = if (fingerprintEnabled) language.pick("لاک ON • محفوظ", "Lock ON") else language.pick("PIN محفوظ", "PIN Ready"),
+                                subtitle = when {
+                                    biometricEnabled && biometricSupported && pinLockEnabled -> language.pick("فنگرپرنٹ + PIN آن", "Biometric + PIN ON")
+                                    biometricEnabled && biometricSupported -> language.pick("فنگرپرنٹ لاک ON", "Biometric ON")
+                                    pinLockEnabled -> language.pick("PIN لاک ON", "PIN Lock ON")
+                                    else -> language.pick("لاک آف • سیٹ کریں", "Off • Tap to set")
+                                },
                                 icon = Icons.Default.Fingerprint,
                                 accent = KhataRoyalIndigo,
                                 onClick = { activeCategory = "security" },
@@ -790,7 +901,7 @@ fun SettingsScreen(
                     }
                 }
 
-                // Bottom Row: Ration Fund + Lock App Now (Biometric / PIN)
+                // Bottom Row: Ration Fund + Lock / Security Setup
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton(
                         onClick = onOpenRationFund,
@@ -804,14 +915,13 @@ fun SettingsScreen(
                     }
                     Button(
                         onClick = {
-                            if (ShopSecurityVault.isPinConfigured(context) || biometricSupported) {
-                                fingerprintEnabled = true
-                                ShopSecurityVault.setFingerprintLockEnabled(context, true)
+                            if (ShopSecurityVault.isAppLockEnabled(context)) {
                                 onLockAppNow()
                             } else {
+                                securityNotice = null
                                 securityError = language.pick(
-                                    "لاک کرنے سے پہلے 4 ہندسوں کا PIN سیٹ کریں۔",
-                                    "Set a 4-digit PIN before locking the app."
+                                    "ایپ لاک کرنے سے پہلے PIN یا بائیومیٹرک لاک آن کریں۔",
+                                    "Enable a 4-Digit PIN or Biometric lock first."
                                 )
                                 activeCategory = "security"
                             }
@@ -822,7 +932,15 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.size(4.dp))
-                        Text(language.pick("ایپ لاک کریں", "Lock App"), maxLines = 1, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (anyLockEnabled) {
+                                language.pick("ایپ لاک کریں", "Lock App")
+                            } else {
+                                language.pick("PIN / بائیومیٹرک سیٹ", "Set PIN / Lock")
+                            },
+                            maxLines = 1,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

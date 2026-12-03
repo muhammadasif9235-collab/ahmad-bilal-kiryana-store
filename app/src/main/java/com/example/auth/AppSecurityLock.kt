@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,12 +30,11 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -72,8 +70,8 @@ import com.example.ui.theme.UdharCrimson
 
 object ShopSecurityVault {
     private const val PREFS_NAME = "ahmad_bilal_security_vault"
-    private const val KEY_SECURITY_SETUP_DONE = "security_setup_done_v2"
-    private const val KEY_FINGERPRINT_ENABLED = "fingerprint_lock_enabled"
+    private const val KEY_BIOMETRIC_LOCK_ENABLED = "biometric_lock_enabled_v3"
+    private const val KEY_PIN_LOCK_ENABLED = "pin_lock_enabled_v3"
     private const val KEY_BACKUP_PIN = "backup_security_pin"
 
     private fun prefs(context: Context) =
@@ -84,30 +82,47 @@ object ShopSecurityVault {
         return clean.length == 4 && clean.all { it.isDigit() }
     }
 
-    fun isPinConfigured(context: Context): Boolean =
-        isPinValid(getBackupPin(context))
-
-    fun isSecuritySetupDone(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_SECURITY_SETUP_DONE, false) || isPinConfigured(context)
-
-    fun setSecuritySetupDone(context: Context, done: Boolean) {
-        prefs(context).edit().putBoolean(KEY_SECURITY_SETUP_DONE, done).apply()
-    }
-
-    fun isFingerprintLockEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_FINGERPRINT_ENABLED, true)
-
-    fun setFingerprintLockEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_FINGERPRINT_ENABLED, enabled).apply()
-    }
-
     fun getBackupPin(context: Context): String =
         prefs(context).getString(KEY_BACKUP_PIN, "").orEmpty()
 
     fun setBackupPin(context: Context, pin: String) {
         val clean = pin.filter { it.isDigit() }.take(4)
-        prefs(context).edit().putString(KEY_BACKUP_PIN, clean).apply()
+        prefs(context).edit()
+            .putString(KEY_BACKUP_PIN, clean)
+            .putBoolean(KEY_PIN_LOCK_ENABLED, isPinValid(clean))
+            .apply()
     }
+
+    fun clearBackupPin(context: Context) {
+        prefs(context).edit()
+            .remove(KEY_BACKUP_PIN)
+            .putBoolean(KEY_PIN_LOCK_ENABLED, false)
+            .apply()
+    }
+
+    fun isPinConfigured(context: Context): Boolean =
+        isPinValid(getBackupPin(context))
+
+    fun isPinLockEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_PIN_LOCK_ENABLED, false) && isPinConfigured(context)
+
+    fun setPinLockEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit()
+            .putBoolean(KEY_PIN_LOCK_ENABLED, enabled && isPinConfigured(context))
+            .apply()
+    }
+
+    fun isBiometricLockEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_BIOMETRIC_LOCK_ENABLED, false)
+
+    fun setBiometricLockEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit()
+            .putBoolean(KEY_BIOMETRIC_LOCK_ENABLED, enabled)
+            .apply()
+    }
+
+    fun isAppLockEnabled(context: Context): Boolean =
+        isPinLockEnabled(context) || (isBiometricLockEnabled(context) && canUseBiometric(context))
 
     fun verifyPin(context: Context, candidate: String): Boolean {
         val saved = getBackupPin(context)
@@ -173,11 +188,16 @@ object ShopSecurityVault {
 fun FingerprintAppLockScreen(
     language: AppLanguage,
     shopTitle: String,
+    customPhotoPath: String? = null,
     onUnlocked: () -> Unit
 ) {
     val context = LocalContext.current
     val savedPin = remember { ShopSecurityVault.getBackupPin(context) }
-    val biometricSupported = remember(context) { ShopSecurityVault.canUseBiometric(context) }
+    val biometricActive = remember(context) {
+        ShopSecurityVault.isBiometricLockEnabled(context) && ShopSecurityVault.canUseBiometric(context)
+    }
+    val pinActive = remember(context) { ShopSecurityVault.isPinLockEnabled(context) }
+
     var pinInput by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -186,23 +206,30 @@ fun FingerprintAppLockScreen(
         ShopSecurityVault.launchBiometricPrompt(
             context = context,
             title = language.pick("دکان کا بائیومیٹرک لاک", "Shop Biometric Lock"),
-            subtitle = language.pick(
-                "دکان کھولنے کے لیے فنگر پرنٹ لگائیں یا PIN استعمال کریں",
-                "Touch fingerprint sensor or use your 4-digit PIN"
-            ),
-            negativeButtonText = language.pick("PIN استعمال کریں", "Use PIN"),
-            onSuccess = onUnlocked,
-            onError = { err ->
-                errorMsg = err
+            subtitle = if (pinActive) {
+                language.pick(
+                    "دکان کھولنے کے لیے فنگر پرنٹ لگائیں یا PIN استعمال کریں",
+                    "Touch fingerprint sensor or use your 4-digit PIN"
+                )
+            } else {
+                language.pick(
+                    "دکان کھولنے کے لیے فنگر پرنٹ اسکین کریں",
+                    "Touch fingerprint sensor to unlock store"
+                )
             },
-            onFallbackToPin = {
-                errorMsg = null
-            }
+            negativeButtonText = if (pinActive) {
+                language.pick("PIN استعمال کریں", "Use PIN")
+            } else {
+                language.pick("منسوخ", "Cancel")
+            },
+            onSuccess = onUnlocked,
+            onError = { err -> errorMsg = err },
+            onFallbackToPin = { errorMsg = null }
         )
     }
 
-    LaunchedEffect(biometricSupported) {
-        if (biometricSupported) {
+    LaunchedEffect(biometricActive) {
+        if (biometricActive) {
             triggerFingerprint()
         }
     }
@@ -212,12 +239,12 @@ fun FingerprintAppLockScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(EmeraldPrimaryDark, EmeraldPrimary, EmeraldBright)
+                    listOf(EmeraldPrimaryDark, EmeraldPrimary, Color(0xFF065F46))
                 )
             )
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(20.dp),
+            .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
         BoxWithConstraints(
@@ -225,144 +252,137 @@ fun FingerprintAppLockScreen(
             contentAlignment = Alignment.Center
         ) {
             val isCompact = maxHeight < 520.dp
-            Card(
+            Column(
                 modifier = Modifier
-                    .widthIn(max = 460.dp)
+                    .widthIn(max = 420.dp)
                     .fillMaxWidth()
                     .let { if (isCompact) it.verticalScroll(rememberScrollState()) else it },
-                shape = RoundedCornerShape(26.dp),
-                border = BorderStroke(1.5.dp, GoldShimmer),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Column(
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .size(136.dp)
+                        .clip(CircleShape)
+                        .border(3.dp, GoldShimmer, CircleShape)
+                        .padding(2.dp)
                 ) {
-                    Box(
+                    ShopLogoBadge(
+                        resId = R.drawable.img_shop_logo,
+                        contentDescription = shopTitle,
+                        maxWidthPx = 640,
+                        customPhotoPath = customPhotoPath,
                         modifier = Modifier
-                            .size(80.dp)
+                            .fillMaxSize()
                             .clip(CircleShape)
-                            .border(2.dp, GoldShimmer, CircleShape)
-                            .padding(2.dp)
-                    ) {
-                        ShopLogoBadge(
-                            resId = R.drawable.img_shop_logo,
-                            contentDescription = shopTitle,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(CircleShape)
-                        )
-                    }
-
-                    Text(
-                        text = shopTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = MaterialTheme.colorScheme.primary,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
                     )
+                }
 
-                    Surface(
-                        color = EmeraldPrimary.copy(alpha = 0.12f),
-                        shape = CircleShape,
-                        modifier = Modifier.size(62.dp)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Fingerprint,
-                                contentDescription = null,
-                                tint = EmeraldPrimary,
-                                modifier = Modifier.size(38.dp)
-                            )
-                        }
-                    }
+                Text(
+                    text = shopTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
 
-                    Text(
-                        text = language.pick(
-                            "دکان محفوظ ہے — فنگر پرنٹ یا 4 ہندسوں کا PIN لگائیں",
-                            "Store Locked — Scan Fingerprint or Enter 4-Digit PIN"
+                Text(
+                    text = when {
+                        biometricActive && pinActive -> language.pick(
+                            "فنگر پرنٹ لگائیں یا 4 ہندسوں کا PIN درج کریں",
+                            "Scan Fingerprint or Enter 4-Digit PIN"
+                        )
+                        biometricActive -> language.pick(
+                            "کھولنے کے لیے فنگر پرنٹ اسکین کریں",
+                            "Scan Fingerprint to Unlock"
+                        )
+                        else -> language.pick(
+                            "4 ہندسوں کا PIN درج کریں",
+                            "Enter Your 4-Digit PIN"
+                        )
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White.copy(alpha = 0.92f),
+                    textAlign = TextAlign.Center
+                )
+
+                if (biometricActive) {
+                    Button(
+                        onClick = { triggerFingerprint() },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color.White,
+                            contentColor = EmeraldPrimaryDark
                         ),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .testTag("biometric_unlock_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Fingerprint,
+                            contentDescription = null,
+                            tint = EmeraldPrimaryDark
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text(
+                            text = language.pick("فنگر پرنٹ سے کھولیں", "Unlock with Fingerprint"),
+                            fontWeight = FontWeight.ExtraBold,
+                            color = EmeraldPrimaryDark,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (pinActive && savedPin.length == 4) {
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }.take(4)
+                            pinInput = digits
+                            errorMsg = null
+                            if (digits.length == 4) {
+                                if (digits == savedPin) {
+                                    onUnlocked()
+                                } else {
+                                    errorMsg = language.pick("غلط 4 ہندسوں کا PIN!", "Incorrect 4-Digit PIN!")
+                                    pinInput = ""
+                                }
+                            }
+                        },
+                        placeholder = {
+                            Text(
+                                language.pick("4 ہندسوں کا PIN درج کریں", "Enter 4-Digit PIN"),
+                                color = EmeraldPrimaryDark.copy(alpha = 0.65f),
+                                maxLines = 1
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(Icons.Default.Pin, contentDescription = null, tint = EmeraldPrimaryDark)
+                        },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White,
+                            focusedTextColor = Color(0xFF0F172A),
+                            unfocusedTextColor = Color(0xFF0F172A),
+                            focusedBorderColor = GoldShimmer,
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.85f),
+                            cursorColor = EmeraldPrimaryDark
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("app_lock_pin_input")
                     )
 
-                    if (biometricSupported) {
-                        Button(
-                            onClick = { triggerFingerprint() },
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("biometric_unlock_button")
-                        ) {
-                            Icon(Icons.Default.Fingerprint, contentDescription = null, tint = GoldShimmer)
-                            Spacer(Modifier.size(8.dp))
-                            Text(
-                                text = language.pick("فنگر پرنٹ / بائیومیٹرک سے کھولیں", "Unlock with Fingerprint / Biometric"),
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    } else {
-                        Surface(
-                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = language.pick(
-                                    "اس ڈیوائس پر فنگر پرنٹ دستیاب نہیں — اپنا 4 ہندسوں کا PIN درج کریں",
-                                    "Biometric not enrolled on this device — enter your 4-digit PIN below"
-                                ),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-
-                    if (savedPin.length == 4) {
-                        OutlinedTextField(
-                            value = pinInput,
-                            onValueChange = { raw ->
-                                val digits = raw.filter { it.isDigit() }.take(4)
-                                pinInput = digits
-                                errorMsg = null
-                                if (digits.length == 4) {
-                                    if (digits == savedPin) {
-                                        onUnlocked()
-                                    } else {
-                                        errorMsg = language.pick("غلط 4 ہندسوں کا PIN!", "Incorrect 4-Digit PIN!")
-                                        pinInput = ""
-                                    }
-                                }
-                            },
-                            label = {
-                                Text(
-                                    language.pick("4 ہندسوں کا PIN درج کریں", "Enter 4-Digit PIN"),
-                                    maxLines = 1
-                                )
-                            },
-                            leadingIcon = { Icon(Icons.Default.Pin, contentDescription = null, tint = EmeraldPrimary) },
-                            visualTransformation = PasswordVisualTransformation(),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("app_lock_pin_input")
-                        )
-
+                    if (biometricActive) {
                         OutlinedButton(
                             onClick = {
                                 if (pinInput == savedPin) {
@@ -372,55 +392,66 @@ fun FingerprintAppLockScreen(
                                     pinInput = ""
                                 }
                             },
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.2.dp, EmeraldPrimary),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.5.dp, GoldShimmer),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .height(50.dp)
                                 .testTag("app_lock_pin_submit_button")
-                        ) {
-                            Icon(Icons.Default.LockOpen, contentDescription = null, tint = EmeraldPrimary)
-                            Spacer(Modifier.size(8.dp))
-                            Text(
-                                text = language.pick("PIN سے دکان کھولیں", "Unlock Store with PIN"),
-                                fontWeight = FontWeight.Bold,
-                                color = EmeraldPrimary
-                            )
-                        }
-                    } else if (!biometricSupported) {
-                        Button(
-                            onClick = onUnlocked,
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
                         ) {
                             Icon(Icons.Default.LockOpen, contentDescription = null, tint = GoldShimmer)
                             Spacer(Modifier.size(8.dp))
                             Text(
-                                text = language.pick("دکان کھولیں", "Open Store"),
+                                text = language.pick("PIN سے دکان کھولیں", "Unlock Store with PIN"),
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White
                             )
                         }
-                    }
-
-                    if (errorMsg != null) {
-                        Surface(
-                            color = UdharCrimson.copy(alpha = 0.12f),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier.fillMaxWidth()
+                    } else {
+                        Button(
+                            onClick = {
+                                if (pinInput == savedPin) {
+                                    onUnlocked()
+                                } else {
+                                    errorMsg = language.pick("غلط 4 ہندسوں کا PIN!", "Incorrect 4-Digit PIN!")
+                                    pinInput = ""
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color.White,
+                                contentColor = EmeraldPrimaryDark
+                            ),
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("app_lock_pin_submit_button")
                         ) {
+                            Icon(Icons.Default.LockOpen, contentDescription = null, tint = EmeraldPrimaryDark)
+                            Spacer(Modifier.size(8.dp))
                             Text(
-                                text = errorMsg!!,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = UdharCrimson,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                text = language.pick("PIN سے دکان کھولیں", "Unlock Store with PIN"),
+                                fontWeight = FontWeight.ExtraBold,
+                                color = EmeraldPrimaryDark
                             )
                         }
+                    }
+                }
+
+                if (errorMsg != null) {
+                    Surface(
+                        color = Color.White,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = errorMsg!!,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = UdharCrimson,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        )
                     }
                 }
             }
