@@ -93,7 +93,7 @@ class ShopRepository(
 
     // --- AUTO-SEED INITIAL CATALOGS ON FIRST LAUNCH ---
 
-    suspend fun seedGujratCatalogIfEmpty(): Result<Int> {
+    suspend fun seedGujratCatalogIfEmpty(seedMissingDefaults: Boolean = true): Result<Int> {
         return try {
             val now = System.currentTimeMillis()
             val existing = dao.getAllProductsOnce()
@@ -121,7 +121,17 @@ class ShopRepository(
                 dao.upsertProducts(legacyPreseededToZero)
             }
 
-            val missingSeeds = GujratCatalogData.initialProducts.filter { it.docId !in existingIds }
+            if (!seedMissingDefaults) {
+                return Result.success(0)
+            }
+
+            val missingSeeds = GujratCatalogData.initialProducts.filter { seed ->
+                seed.docId !in existingIds &&
+                    existing.none { prod ->
+                        CatalogNameMatcher.namesRepresentSameItem(prod.nameUrdu, seed.nameUrdu) ||
+                            CatalogNameMatcher.namesRepresentSameItem(prod.nameEnglish, seed.nameEnglish)
+                    }
+            }
             if (missingSeeds.isNotEmpty()) {
                 val entities = missingSeeds.map { seed ->
                     ProductEntity(
@@ -186,14 +196,13 @@ class ShopRepository(
 
                 for ((src, fromLegacyTable) in sourceItems) {
                     val aliasProdId = RATION_TO_PRODUCT_ID_ALIAS[src.id]
-                    val normUrdu = src.nameUrdu.trim().lowercase()
-                    val normEng = src.nameEnglish.trim().lowercase()
 
                     val matchedIdx = existingProducts.indexOfFirst { p ->
                         p.id == src.id ||
                             (aliasProdId != null && p.id == aliasProdId) ||
-                            (normUrdu.isNotBlank() && p.nameUrdu.trim().lowercase() == normUrdu) ||
-                            (normEng.isNotBlank() && p.nameEnglish.trim().lowercase() == normEng)
+                            CatalogNameMatcher.namesRepresentSameItem(src.nameUrdu, p.nameUrdu) ||
+                            CatalogNameMatcher.namesRepresentSameItem(src.nameEnglish, p.nameEnglish) ||
+                            CatalogNameMatcher.namesRepresentSameItem(src.nameUrdu, p.nameEnglish)
                     }
 
                     if (matchedIdx >= 0) {
@@ -243,6 +252,97 @@ class ShopRepository(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed to sync unified POS & Stock items", e)
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Merges/removes ONLY empty & unused duplicate rows (e.g. an unstocked/0-price seed duplicate
+     * such as "ادواڑ چاول" alongside an already stocked/used "چاول ادواڑ"), while guaranteeing
+     * that any item with Stock qty, selling/cost price, Stock movements, POS orders, or Ration bills
+     * is NEVER deleted.
+     */
+    suspend fun deduplicateUnifiedCatalog(): Result<Int> {
+        return try {
+            val now = System.currentTimeMillis()
+            var removedCount = 0
+            localDb.withTransaction {
+                val all = dao.getAllProductsOnce()
+                if (all.size <= 1) return@withTransaction
+
+                val usedProductIds = buildSet {
+                    dao.getAllStockMovementsOnce().forEach { mv ->
+                        if (mv.productId.isNotBlank()) add(mv.productId)
+                    }
+                    dao.getAllOrdersOnce().forEach { ord ->
+                        OrderItemJsonSerializer.decode(ord.itemsJson).forEach { item ->
+                            if (item.productId.isNotBlank()) add(item.productId)
+                        }
+                    }
+                    dao.getAllRationCardBillsOnce().forEach { bill ->
+                        OrderItemJsonSerializer.decode(bill.itemsJson).forEach { item ->
+                            if (item.productId.isNotBlank()) {
+                                add(item.productId)
+                                RATION_TO_PRODUCT_ID_ALIAS[item.productId]?.let { add(it) }
+                            }
+                        }
+                    }
+                }
+
+                fun isPopulatedOrUsed(p: ProductEntity): Boolean =
+                    p.stockQty > 0.0 || p.sellingPrice > 0.0 || p.costPrice > 0.0 || p.id in usedProductIds
+
+                fun richnessScore(p: ProductEntity): Int =
+                    (if (p.id in usedProductIds) 16 else 0) +
+                        (if (p.stockQty > 0.0) 8 else 0) +
+                        (if (p.sellingPrice > 0.0) 4 else 0) +
+                        (if (p.costPrice > 0.0) 2 else 0) +
+                        (if (p.barcode.isNotBlank()) 1 else 0)
+
+                val prioritized = all.sortedWith(
+                    compareByDescending<ProductEntity> { richnessScore(it) }
+                        .thenBy { if (it.id.startsWith("prod_")) 0 else if (it.id.startsWith("mn_")) 1 else 2 }
+                        .thenBy { it.createdAtMs }
+                )
+
+                val survivors = mutableListOf<ProductEntity>()
+                for (candidate in prioritized) {
+                    val existingIdx = survivors.indexOfFirst { s ->
+                        CatalogNameMatcher.namesRepresentSameItem(s.nameUrdu, candidate.nameUrdu) ||
+                            CatalogNameMatcher.namesRepresentSameItem(s.nameEnglish, candidate.nameEnglish) ||
+                            CatalogNameMatcher.namesRepresentSameItem(s.nameUrdu, candidate.nameEnglish) ||
+                            CatalogNameMatcher.namesRepresentSameItem(s.nameEnglish, candidate.nameUrdu)
+                    }
+                    if (existingIdx < 0) {
+                        survivors.add(candidate)
+                    } else {
+                        val survivor = survivors[existingIdx]
+                        // Protect populated or Stock/POS-referenced items: never auto-delete an item
+                        // that already has user data or transaction history!
+                        if (isPopulatedOrUsed(candidate)) {
+                            survivors.add(candidate)
+                            continue
+                        }
+                        val merged = survivor.copy(
+                            barcode = survivor.barcode.ifBlank { candidate.barcode },
+                            lowStockThreshold = maxOf(survivor.lowStockThreshold, candidate.lowStockThreshold),
+                            updatedAtMs = maxOf(survivor.updatedAtMs, candidate.updatedAtMs, now)
+                        )
+                        if (merged != survivor) {
+                            dao.upsertProduct(merged)
+                            survivors[existingIdx] = merged
+                        }
+                        dao.deleteProductById(candidate.id)
+                        dao.deleteRationCardItemById(candidate.id)
+                        removedCount++
+                    }
+                }
+            }
+            Result.success(removedCount)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to deduplicate unified catalog", e)
             Result.failure(e)
         }
     }
@@ -337,7 +437,26 @@ class ShopRepository(
             val now = System.currentTimeMillis()
             val id = existingId?.takeIf { it.isNotBlank() } ?: newId()
             localDb.withTransaction {
-                val existing = if (!existingId.isNullOrBlank()) dao.getProductById(id) else null
+                val allProducts = dao.getAllProductsOnce()
+                val duplicate = CatalogNameMatcher.findDuplicateProduct(
+                    products = allProducts.map { it.toDomain() },
+                    candidateUrdu = cleanUrdu,
+                    candidateEnglish = cleanEng,
+                    excludeId = id
+                )
+                if (duplicate != null) {
+                    val labelUr = duplicate.nameUrdu.ifBlank { duplicate.nameEnglish }
+                    val labelEn = duplicate.nameEnglish.ifBlank { duplicate.nameUrdu }
+                    throw DuplicateCatalogItemException(
+                        existingProductId = duplicate.id,
+                        existingNameUrdu = duplicate.nameUrdu,
+                        existingNameEnglish = duplicate.nameEnglish,
+                        messageUrdu = "یہ آئٹم پہلے سے موجود ہے: $labelUr (Rs. ${duplicate.sellingPrice.toLong()})",
+                        messageEnglish = "Item already exists: $labelEn (Rs. ${duplicate.sellingPrice.toLong()})"
+                    )
+                }
+
+                val existing = if (!existingId.isNullOrBlank()) allProducts.firstOrNull { it.id == id } else null
                 dao.upsertProduct(
                     ProductEntity(
                         id = id,
@@ -362,6 +481,8 @@ class ShopRepository(
                 }
             }
             Result.success(Unit)
+        } catch (e: DuplicateCatalogItemException) {
+            Result.failure(e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -432,7 +553,9 @@ class ShopRepository(
             localDb.withTransaction {
                 for (prod in autoProducts) {
                     val baseMarketCost = GujratCatalogData.gujratMarketCostLookup(prod)
+                    if (baseMarketCost <= 0.0) continue
                     val regionalMarketCost = round(baseMarketCost * regionFactor)
+                    if (regionalMarketCost <= 0.0) continue
                     val margin = if (prod.marginPercent > 0) prod.marginPercent else fallbackMarginPercent
                     val newSelling = GujratCatalogData.calculateAutoSellingPrice(regionalMarketCost, margin)
                     dao.updateProductPrices(prod.id, regionalMarketCost, newSelling, now)
@@ -1371,13 +1494,32 @@ class ShopRepository(
 
         return try {
             localDb.withTransaction {
-                val directExisting = if (!existingId.isNullOrBlank()) dao.getProductById(rawId) else null
+                val allProducts = dao.getAllProductsOnce()
+                val directExisting = if (!existingId.isNullOrBlank()) allProducts.firstOrNull { it.id == rawId } else null
                 val aliasProdId = if (directExisting == null && !existingId.isNullOrBlank()) {
                     RATION_TO_PRODUCT_ID_ALIAS[rawId]
                 } else null
-                val aliasExisting = aliasProdId?.let { dao.getProductById(it) }
+                val aliasExisting = aliasProdId?.let { target -> allProducts.firstOrNull { it.id == target } }
                 val existingProduct = directExisting ?: aliasExisting
                 val targetId = existingProduct?.id ?: rawId
+
+                val duplicate = CatalogNameMatcher.findDuplicateProduct(
+                    products = allProducts.map { it.toDomain() },
+                    candidateUrdu = cleanUrdu,
+                    candidateEnglish = cleanEng,
+                    excludeId = targetId
+                )
+                if (duplicate != null) {
+                    val labelUr = duplicate.nameUrdu.ifBlank { duplicate.nameEnglish }
+                    val labelEn = duplicate.nameEnglish.ifBlank { duplicate.nameUrdu }
+                    throw DuplicateCatalogItemException(
+                        existingProductId = duplicate.id,
+                        existingNameUrdu = duplicate.nameUrdu,
+                        existingNameEnglish = duplicate.nameEnglish,
+                        messageUrdu = "یہ آئٹم پہلے سے موجود ہے: $labelUr (Rs. ${duplicate.sellingPrice.toLong()})",
+                        messageEnglish = "Item already exists: $labelEn (Rs. ${duplicate.sellingPrice.toLong()})"
+                    )
+                }
 
                 val categoryName = existingProduct?.category
                     ?: inferCategoryFromName(cleanUrdu, cleanEng).name
@@ -1406,6 +1548,8 @@ class ShopRepository(
                 }
             }
             Result.success(Unit)
+        } catch (e: DuplicateCatalogItemException) {
+            Result.failure(e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -89,6 +89,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.CatalogNameMatcher
 import com.example.data.Customer
 import com.example.data.MaryamRationCatalogData
 import com.example.data.Product
@@ -219,6 +220,7 @@ fun MaryamRationCardScreen(
     var historySearch by remember { mutableStateOf("") }
 
     var editingItem by remember { mutableStateOf<RationCardItem?>(null) }
+    var deletingItem by remember { mutableStateOf<RationCardItem?>(null) }
     var showAddItemDialog by remember { mutableStateOf(false) }
     var editingBill by remember { mutableStateOf<RationCardBill?>(null) }
     var showProgramInfoDialog by remember { mutableStateOf(false) }
@@ -1336,8 +1338,8 @@ fun MaryamRationCardScreen(
                                             }
                                         }
                                         Row {
-                                            IconButton(onClick = { editingItem = item }) { Icon(Icons.Default.PriceChange, contentDescription = null) }
-                                            IconButton(onClick = { onDeleteRationItem(item.id) }) { Icon(Icons.Default.Delete, contentDescription = null, tint = UdharCrimson) }
+                                            IconButton(onClick = { editingItem = item }) { Icon(Icons.Default.PriceChange, contentDescription = language.pick("ریٹ ایڈیٹ کریں", "Edit Rate")) }
+                                            IconButton(onClick = { deletingItem = item }) { Icon(Icons.Default.Delete, contentDescription = language.pick("آئٹم حذف کریں", "Delete Item"), tint = UdharCrimson) }
                                         }
                                     }
                                 }
@@ -1497,17 +1499,95 @@ fun MaryamRationCardScreen(
     }
 
     if (showAddItemDialog || editingItem != null) {
-        var nameUrdu by remember(editingItem) { mutableStateOf(editingItem?.nameUrdu ?: "") }
-        var nameEnglish by remember(editingItem) { mutableStateOf(editingItem?.nameEnglish ?: "") }
-        var unit by remember(editingItem) { mutableStateOf(editingItem?.unit ?: "kg") }
-        var priceStr by remember(editingItem) { mutableStateOf(editingItem?.price?.toLong()?.toString() ?: "") }
+        var nameUrdu by remember(editingItem?.id) { mutableStateOf(editingItem?.nameUrdu ?: "") }
+        var nameEnglish by remember(editingItem?.id) { mutableStateOf(editingItem?.nameEnglish ?: "") }
+        var unit by remember(editingItem?.id) { mutableStateOf(editingItem?.unit ?: "kg") }
+        var priceStr by remember(editingItem?.id) { mutableStateOf(editingItem?.price?.toLong()?.toString() ?: "") }
+        val duplicateMatch = remember(nameUrdu, nameEnglish, rationItems, editingItem?.id) {
+            CatalogNameMatcher.findDuplicateRationItem(
+                items = rationItems,
+                candidateUrdu = nameUrdu,
+                candidateEnglish = nameEnglish,
+                excludeId = editingItem?.id
+            )
+        }
         AlertDialog(
             onDismissRequest = { showAddItemDialog = false; editingItem = null },
             title = { Text(if (editingItem == null) language.pick("نئی چیز شامل کریں", "Add Item") else language.pick("ریٹ ایڈیٹ کریں", "Edit Rate")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = nameUrdu, onValueChange = { nameUrdu = it }, label = { Text("اردو نام*") }, singleLine = true)
-                    OutlinedTextField(value = nameEnglish, onValueChange = { nameEnglish = it }, label = { Text("انگلش نام") }, singleLine = true)
+                    OutlinedTextField(
+                        value = nameUrdu,
+                        onValueChange = { nameUrdu = it },
+                        label = { Text("اردو نام*") },
+                        isError = duplicateMatch != null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = nameEnglish,
+                        onValueChange = { nameEnglish = it },
+                        label = { Text("انگلش نام") },
+                        isError = duplicateMatch != null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (duplicateMatch != null) {
+                        Surface(
+                            color = UdharCrimson.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.2.dp, UdharCrimson.copy(alpha = 0.65f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.WarningAmber,
+                                        contentDescription = null,
+                                        tint = UdharCrimson,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = language.pick(
+                                            "یہ آئٹم پہلے سے موجود ہے!",
+                                            "This item already exists!"
+                                        ),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = UdharCrimson
+                                    )
+                                }
+                                Text(
+                                    text = "${duplicateMatch.nameUrdu.ifBlank { duplicateMatch.nameEnglish }} • ${formatPkr(duplicateMatch.price, language)} / ${unitLabel(duplicateMatch.unit, language)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                FilledTonalButton(
+                                    onClick = {
+                                        showAddItemDialog = false
+                                        editingItem = duplicateMatch
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = language.pick(
+                                            "موجودہ آئٹم کھولیں",
+                                            "Open Existing Item"
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(value = priceStr, onValueChange = { priceStr = it.filter { c -> c.isDigit() || c == '.' } }, label = { Text("قیمت*") }, singleLine = true, modifier = Modifier.weight(1f))
                         OutlinedTextField(value = unit, onValueChange = { unit = it }, label = { Text("یونٹ") }, singleLine = true, modifier = Modifier.weight(0.9f))
@@ -1515,12 +1595,61 @@ fun MaryamRationCardScreen(
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val p = priceStr.toDoubleOrNull() ?: 0.0
-                    if (nameUrdu.isNotBlank()) { onSaveRationItem(editingItem?.id, nameUrdu, nameEnglish, unit, p, editingItem?.sortOrder ?: (rationItems.size + 1)); showAddItemDialog = false; editingItem = null }
-                }, enabled = nameUrdu.isNotBlank() && priceStr.toDoubleOrNull() != null) { Text(language.pick("محفوظ کریں", "Save")) }
+                Button(
+                    onClick = {
+                        val p = priceStr.toDoubleOrNull() ?: 0.0
+                        if (nameUrdu.isNotBlank()) {
+                            onSaveRationItem(editingItem?.id, nameUrdu, nameEnglish, unit, p, editingItem?.sortOrder ?: (rationItems.size + 1))
+                            showAddItemDialog = false
+                            editingItem = null
+                        }
+                    },
+                    enabled = nameUrdu.isNotBlank() && priceStr.toDoubleOrNull() != null && duplicateMatch == null
+                ) { Text(language.pick("محفوظ کریں", "Save")) }
             },
             dismissButton = { TextButton(onClick = { showAddItemDialog = false; editingItem = null }) { Text(language.pick("منسوخ", "Cancel")) } }
+        )
+    }
+
+    val itemPendingDelete = deletingItem
+    if (itemPendingDelete != null) {
+        AlertDialog(
+            onDismissRequest = { deletingItem = null },
+            title = {
+                Text(
+                    text = language.pick(
+                        "آئٹم POS اور اسٹاک سے حذف کریں؟",
+                        "Delete Item from POS & Stock?"
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = UdharCrimson
+                )
+            },
+            text = {
+                Text(
+                    text = language.pick(
+                        "\"${itemPendingDelete.nameUrdu.ifBlank { itemPendingDelete.nameEnglish }}\" کو حذف کرنے کے بعد یہ POS اور اسٹاک دونوں جگہ سے مستقل ختم ہو جائے گا۔",
+                        "\"${itemPendingDelete.nameEnglish.ifBlank { itemPendingDelete.nameUrdu }}\" will be permanently removed from both POS and Stock."
+                    ),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteRationItem(itemPendingDelete.id)
+                        deletingItem = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = UdharCrimson)
+                ) {
+                    Text(language.pick("حذف کریں", "Delete"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingItem = null }) {
+                    Text(language.pick("منسوخ", "Cancel"))
+                }
+            }
         )
     }
 

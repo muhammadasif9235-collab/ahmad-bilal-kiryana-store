@@ -258,6 +258,7 @@ fun KiryanaShopApp(
     val rationItemsState by viewModel.rationItemsState.collectAsStateWithLifecycle()
     val rationBillsState by viewModel.rationCardBillsState.collectAsStateWithLifecycle()
     val dailyCashState by viewModel.dailyCashEntriesState.collectAsStateWithLifecycle()
+    val usedProductIds by viewModel.usedInStockOrPosIds.collectAsStateWithLifecycle()
 
     val cartItems by viewModel.cartItems.collectAsStateWithLifecycle()
     val selectedCustomer by viewModel.selectedCustomer.collectAsStateWithLifecycle()
@@ -788,8 +789,10 @@ fun KiryanaShopApp(
                                                 movements = stockMovements,
                                                 analytics = analytics,
                                                 defaultMarginPercent = settings.defaultMarginPercent,
+                                                usedProductIds = usedProductIds,
                                                 onSaveProduct = viewModel::saveProduct,
                                                 onDeleteProduct = viewModel::deleteProduct,
+                                                onCleanEmptyDuplicates = viewModel::cleanEmptyDuplicates,
                                                 onRecordStockMovement = viewModel::recordStockMovement,
                                                 onSyncGujratMarketRates = viewModel::syncGujratMarketRates,
                                                 onOpenLowStockReport = { showLowStockReport = true }

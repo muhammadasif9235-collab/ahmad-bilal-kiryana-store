@@ -74,7 +74,7 @@ data class ResolvedMarketRegion(
 
 object DailyMarketTickerManager {
     private const val PREFS_NAME = "ahmad_bilal_daily_ticker_cache"
-    private const val RATE_VERSION_TAG = "v7_6_full_tanda_address_1"
+    private const val RATE_VERSION_TAG = "v8_2_akbari_metro_2026_1"
     private const val TWENTY_FOUR_HOURS_MS = 24L * 60L * 60L * 1000L
 
     fun resolveRegionInfo(context: Context, settings: ShopSettings): ResolvedMarketRegion {
@@ -96,10 +96,10 @@ object DailyMarketTickerManager {
                 rawLocationText.contains("kharian") || rawLocationText.contains("کھاریاں") ||
                 rawLocationText.contains("lalamusa") || rawLocationText.contains("لالہ موسیٰ") ||
                 rawLocationText.contains("sarai alamgir") || rawLocationText.contains("سرائے عالمگیر") ->
-                ResolvedMarketRegion("gujrat", "گجرات منڈی", "Gujrat Mandi", isGujratArea = true)
+                ResolvedMarketRegion("gujrat", "گجرات / اکبری منڈی", "Gujrat / Akbari Mandi", isGujratArea = true)
 
             rawLocationText.contains("lahore") || rawLocationText.contains("لاہور") ->
-                ResolvedMarketRegion("lahore", "لاہور منڈی", "Lahore Mandi", isGujratArea = false)
+                ResolvedMarketRegion("lahore", "لاہور اکبری منڈی", "Lahore Akbari Mandi", isGujratArea = false)
 
             rawLocationText.contains("gujranwala") || rawLocationText.contains("گوجرانوالہ") ->
                 ResolvedMarketRegion("gujranwala", "گوجرانوالہ منڈی", "Gujranwala Mandi", isGujratArea = false)
@@ -114,7 +114,7 @@ object DailyMarketTickerManager {
                 ResolvedMarketRegion("multan", "ملتان منڈی", "Multan Mandi", isGujratArea = false)
 
             rawLocationText.contains("karachi") || rawLocationText.contains("کراچی") ->
-                ResolvedMarketRegion("karachi", "کراچی منڈی", "Karachi Mandi", isGujratArea = false)
+                ResolvedMarketRegion("karachi", "کراچی جوڑیا بازار", "Karachi Jodia Bazar", isGujratArea = false)
 
             rawLocationText.contains("rawalpindi") || rawLocationText.contains("راولپنڈی") ||
                 rawLocationText.contains("islamabad") || rawLocationText.contains("اسلام آباد") ->
@@ -136,8 +136,8 @@ object DailyMarketTickerManager {
                 } else {
                     ResolvedMarketRegion(
                         regionKey = "local_market",
-                        labelUrdu = "مقامی مارکیٹ",
-                        labelEnglish = "Local Market",
+                        labelUrdu = "مقامی / بڑی مارکیٹ",
+                        labelEnglish = "Major Pakistan Market",
                         isGujratArea = false
                     )
                 }
@@ -198,85 +198,100 @@ object DailyMarketTickerManager {
         return listOf(
             TickerRateEntry(
                 catUr, catEn,
-                "برائلر مرغی زندہ (تھوک)", "Live Broiler (Wholesale)",
-                "روپے 424 / کلو", "Rs 424 / kg"
+                "آٹا سرکاری / چکی (10 کلو تھیلا)", "Flour 10kg Bag (Punjab)",
+                "روپے 1,240–1,275 / تھیلا", "Rs 1,240–1,275 / bag"
             ),
             TickerRateEntry(
                 catUr, catEn,
-                "برائلر مرغی زندہ (پرچون)", "Live Broiler (Retail)",
-                "روپے 438 / کلو", "Rs 438 / kg"
+                "آٹا تھیلا (20 کلو)", "Flour 20kg Bag",
+                "روپے 2,150–2,200 / تھیلا", "Rs 2,150–2,200 / bag"
             ),
             TickerRateEntry(
                 catUr, catEn,
-                "برائلر مرغی گوشت (پرچون)", "Chicken Meat (Retail)",
-                "روپے 635 / کلو", "Rs 635 / kg"
+                "چینی سفید (اکبری منڈی تھوک/پرچون)", "White Sugar (Akbari Mandi)",
+                "روپے 135–150 / کلو", "Rs 135–150 / kg"
             ),
             TickerRateEntry(
                 catUr, catEn,
-                "انڈہ فارمی تھوک (1 پیٹی = 12 کریٹ / 360 انڈے)", "Farm Eggs Crate (12 Trays / 360 Eggs)",
-                "روپے 9,090 / پیٹی", "Rs 9,090 / crate"
+                "ڈالڈا / صوفی / حبیب گھی (1 کلو)", "Dalda / Sufi / Habib Ghee (1kg)",
+                "روپے 580–615 / کلو", "Rs 580–615 / kg"
             ),
             TickerRateEntry(
                 catUr, catEn,
-                "انڈہ فارمی فی درجن", "Farm Eggs Per Dozen",
-                "روپے 307 / درجن", "Rs 307 / dozen"
+                "کوکنگ آئل (1 لیٹر پاؤچ)", "Cooking Oil (1L Pouch)",
+                "روپے 590–630 / لیٹر", "Rs 590–630 / L"
             ),
             TickerRateEntry(
                 catUr, catEn,
-                "چھوٹا گوشت (مٹن)", "Mutton",
-                "روپے 2,000 / کلو", "Rs 2,000 / kg"
+                "دال چنا (اکبری منڈی)", "Chana Dal (Akbari Mandi)",
+                "روپے 270–295 / کلو", "Rs 270–295 / kg"
             ),
             TickerRateEntry(
                 catUr, catEn,
-                "بڑا گوشت (بیف)", "Beef",
-                "روپے 1,000 / کلو", "Rs 1,000 / kg"
+                "دال مونگ دھلی", "Daal Moong Washed",
+                "روپے 330–360 / کلو", "Rs 330–360 / kg"
             ),
             TickerRateEntry(
                 catUr, catEn,
-                "صوفی گھی", "Sufi Ghee",
-                "روپے 631–640 / کلو", "Rs 631–640 / kg"
-            ),
-            TickerRateEntry(
-                catUr, catEn,
-                "صوفی آئل", "Sufi Oil",
-                "روپے 618–630 / لیٹر", "Rs 618–630 / L"
-            ),
-            TickerRateEntry(
-                catUr, catEn,
-                "چینی (شوگر)", "Sugar",
-                "روپے 140–150 / کلو", "Rs 140–150 / kg"
-            ),
-            TickerRateEntry(
-                catUr, catEn,
-                "دال چنا", "Chana Dal",
-                "روپے 300–320 / کلو", "Rs 300–320 / kg"
-            ),
-            TickerRateEntry(
-                catUr, catEn,
-                "چاول (اچھا باسمتی)", "Fine Basmati Rice",
-                "روپے 340–380 / کلو", "Rs 340–380 / kg"
-            ),
-            TickerRateEntry(
-                catUr, catEn,
-                "چکی آٹا (20 کلو تھیلا)", "Flour 20kg Bag",
-                "روپے 1,780 / تھیلا", "Rs 1,780 / bag"
+                "دال ماش دھلی", "Daal Mash Washed",
+                "روپے 430–465 / کلو", "Rs 430–465 / kg"
             ),
             TickerRateEntry(
                 catUr, catEn,
                 "دال مسور", "Masoor Dal",
-                "روپے 285 / کلو", "Rs 285 / kg"
+                "روپے 275–305 / کلو", "Rs 275–305 / kg"
             ),
-            TickerRateEntry(catUr, catEn, "آلو نیا", "Fresh Potato", "روپے 75 / کلو", "Rs 75 / kg"),
-            TickerRateEntry(catUr, catEn, "پیاز", "Onion", "روپے 115 / کلو", "Rs 115 / kg"),
-            TickerRateEntry(catUr, catEn, "ٹماٹر", "Tomato", "روپے 95 / کلو", "Rs 95 / kg"),
-            TickerRateEntry(catUr, catEn, "ادرک", "Ginger", "روپے 540 / کلو", "Rs 540 / kg"),
-            TickerRateEntry(catUr, catEn, "لہسن دیسی", "Local Garlic", "روپے 480 / کلو", "Rs 480 / kg"),
-            TickerRateEntry(catUr, catEn, "ہری مرچ", "Green Chili", "روپے 140 / کلو", "Rs 140 / kg"),
-            TickerRateEntry(catUr, catEn, "کینو / مالٹا", "Kinnow / Orange", "روپے 180 / درجن", "Rs 180 / dozen"),
-            TickerRateEntry(catUr, catEn, "سیب کالا کولو", "Kala Kulu Apple", "روپے 260 / کلو", "Rs 260 / kg"),
-            TickerRateEntry(catUr, catEn, "کیلا", "Banana", "روپے 160 / درجن", "Rs 160 / dozen"),
-            TickerRateEntry(catUr, catEn, "امرود", "Guava", "روپے 150 / کلو", "Rs 150 / kg"),
-            TickerRateEntry(catUr, catEn, "انار", "Pomegranate", "روپے 340 / کلو", "Rs 340 / kg")
+            TickerRateEntry(
+                catUr, catEn,
+                "چاول سپر کرنل باسمتی", "Super Kernel Basmati Rice",
+                "روپے 325–360 / کلو", "Rs 325–360 / kg"
+            ),
+            TickerRateEntry(
+                catUr, catEn,
+                "چاول کائنات / سیلا", "Kainat / Sella Rice",
+                "روپے 265–300 / کلو", "Rs 265–300 / kg"
+            ),
+            TickerRateEntry(
+                catUr, catEn,
+                "خالص بیسن", "Gram Flour (Besan)",
+                "روپے 265–290 / کلو", "Rs 265–290 / kg"
+            ),
+            TickerRateEntry(
+                catUr, catEn,
+                "لپٹن / ٹپال / سپریم پتی (آدھا کلو)", "Lipton / Tapal / Supreme (~500g)",
+                "روپے 940–1,020 / پیک", "Rs 940–1,020 / pack"
+            ),
+            TickerRateEntry(
+                catUr, catEn,
+                "اولپرز / ملک پیک دودھ (1 لیٹر)", "Olper's / MilkPak Milk (1L)",
+                "روپے 340–370 / پیک", "Rs 340–370 / pack"
+            ),
+            TickerRateEntry(
+                catUr, catEn,
+                "پیپسی / کوکا کولا (1.5 لیٹر)", "Pepsi / Coke (1.5L)",
+                "روپے 270–290 / بوتل", "Rs 270–290 / btl"
+            ),
+            TickerRateEntry(
+                catUr, catEn,
+                "برائلر مرغی زندہ (پرچون)", "Live Broiler (Retail)",
+                "روپے 420–440 / کلو", "Rs 420–440 / kg"
+            ),
+            TickerRateEntry(
+                catUr, catEn,
+                "برائلر مرغی گوشت (پرچون)", "Chicken Meat (Retail)",
+                "روپے 620–645 / کلو", "Rs 620–645 / kg"
+            ),
+            TickerRateEntry(
+                catUr, catEn,
+                "انڈہ فارمی فی درجن", "Farm Eggs Per Dozen",
+                "روپے 295–310 / درجن", "Rs 295–310 / dozen"
+            ),
+            TickerRateEntry(catUr, catEn, "آلو نیا", "Fresh Potato", "روپے 45–55 / کلو", "Rs 45–55 / kg"),
+            TickerRateEntry(catUr, catEn, "پیاز", "Onion", "روپے 100–120 / کلو", "Rs 100–120 / kg"),
+            TickerRateEntry(catUr, catEn, "ٹماٹر", "Tomato", "روپے 90–110 / کلو", "Rs 90–110 / kg"),
+            TickerRateEntry(catUr, catEn, "ادرک", "Ginger", "روپے 500–580 / کلو", "Rs 500–580 / kg"),
+            TickerRateEntry(catUr, catEn, "لہسن دیسی", "Local Garlic", "روپے 360–420 / کلو", "Rs 360–420 / kg"),
+            TickerRateEntry(catUr, catEn, "کالا چنا / سفید چنا", "Black / White Chana", "روپے 255 / 370 کلو", "Rs 255 / 370 kg")
         )
     }
 

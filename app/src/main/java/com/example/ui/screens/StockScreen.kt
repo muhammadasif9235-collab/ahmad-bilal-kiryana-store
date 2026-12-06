@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PriceChange
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -67,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.CatalogNameMatcher
 import com.example.data.GujratCatalogData
 import com.example.data.Product
 import com.example.data.ProductCategory
@@ -97,6 +100,7 @@ fun StockScreen(
     movements: List<StockMovement>,
     analytics: ShopAnalytics,
     defaultMarginPercent: Double,
+    usedProductIds: Set<String> = emptySet(),
     onSaveProduct: (
         existingId: String?,
         nameUrdu: String,
@@ -112,6 +116,7 @@ fun StockScreen(
         barcode: String
     ) -> Unit,
     onDeleteProduct: (String) -> Unit,
+    onCleanEmptyDuplicates: () -> Unit = {},
     onRecordStockMovement: (Product, StockMovementType, Double, Double, String) -> Unit,
     onSyncGujratMarketRates: () -> Unit,
     onOpenLowStockReport: () -> Unit = {}
@@ -124,6 +129,40 @@ fun StockScreen(
     var quickThresholdProduct by remember { mutableStateOf<Product?>(null) }
     var showAddProductDialog by remember { mutableStateOf(false) }
     var movementProduct by remember { mutableStateOf<Product?>(null) }
+    var deletingProduct by remember { mutableStateOf<Product?>(null) }
+
+    fun hasDataOrUsage(p: Product): Boolean =
+        p.stockQty > 0.0 || p.sellingPrice > 0.0 || p.costPrice > 0.0 || p.id in usedProductIds
+
+    val (emptyDuplicateIds, duplicatePartnersMap) = remember(products, usedProductIds) {
+        val partners = mutableMapOf<String, List<Product>>()
+        val emptyDups = mutableSetOf<String>()
+        for (i in products.indices) {
+            val p = products[i]
+            val matches = mutableListOf<Product>()
+            for (j in products.indices) {
+                if (i == j) continue
+                val other = products[j]
+                if (CatalogNameMatcher.namesRepresentSameItem(p.nameUrdu, other.nameUrdu) ||
+                    CatalogNameMatcher.namesRepresentSameItem(p.nameEnglish, other.nameEnglish) ||
+                    CatalogNameMatcher.namesRepresentSameItem(p.nameUrdu, other.nameEnglish) ||
+                    CatalogNameMatcher.namesRepresentSameItem(p.nameEnglish, other.nameUrdu)
+                ) {
+                    matches.add(other)
+                }
+            }
+            if (matches.isNotEmpty()) {
+                partners[p.id] = matches
+                if (!hasDataOrUsage(p)) {
+                    val hasActivePartner = matches.any { hasDataOrUsage(it) }
+                    if (hasActivePartner || matches.any { !hasDataOrUsage(it) && it.id < p.id }) {
+                        emptyDups.add(p.id)
+                    }
+                }
+            }
+        }
+        emptyDups to partners
+    }
 
     val lowStockProducts = remember(products) { products.filter { it.isLowStock() } }
 
@@ -295,6 +334,49 @@ fun StockScreen(
                         }
                     }
 
+                    if (emptyDuplicateIds.isNotEmpty()) {
+                        Surface(
+                            color = WarningAmber.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                                .testTag("clean_empty_duplicates_banner")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = language.pick(
+                                        "${emptyDuplicateIds.size} خالی ڈپلیکیٹ ملے (اسٹاک/POS محفوظ)",
+                                        "${emptyDuplicateIds.size} empty duplicates (stocked/POS safe)"
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = WarningAmber,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 2
+                                )
+                                FilledTonalButton(
+                                    onClick = onCleanEmptyDuplicates,
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.testTag("clean_empty_duplicates_button")
+                                ) {
+                                    Text(
+                                        text = language.pick("خالی حذف کریں", "Clean Empty"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     LazyColumn(
                         modifier = Modifier.weight(1f),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
@@ -359,30 +441,49 @@ fun StockScreen(
                                             }
                                         }
 
-                                        // Clear Auto Price vs Manual Price Badge
-                                        Surface(
-                                            color = if (prod.autoPriceEnabled) {
-                                                MaterialTheme.colorScheme.primaryContainer
-                                            } else {
-                                                SaffronSecondary.copy(alpha = 0.16f)
-                                            },
-                                            shape = RoundedCornerShape(50.dp)
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text(
-                                                text = if (prod.autoPriceEnabled) {
-                                                    language.pick("آٹو ریٹ", "Auto Price")
-                                                } else {
-                                                    language.pick("مینوئل ریٹ", "Manual Price")
-                                                },
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
+                                            if (prod.id in emptyDuplicateIds) {
+                                                Surface(
+                                                    color = UdharCrimson.copy(alpha = 0.14f),
+                                                    shape = RoundedCornerShape(50.dp)
+                                                ) {
+                                                    Text(
+                                                        text = language.pick("خالی ڈپلیکیٹ", "Empty Dup"),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = UdharCrimson,
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                    )
+                                                }
+                                            }
+                                            // Clear Auto Price vs Manual Price Badge
+                                            Surface(
                                                 color = if (prod.autoPriceEnabled) {
-                                                    MaterialTheme.colorScheme.primary
+                                                    MaterialTheme.colorScheme.primaryContainer
                                                 } else {
-                                                    SaffronSecondary
+                                                    SaffronSecondary.copy(alpha = 0.16f)
                                                 },
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                            )
+                                                shape = RoundedCornerShape(50.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (prod.autoPriceEnabled) {
+                                                        language.pick("آٹو ریٹ", "Auto Price")
+                                                    } else {
+                                                        language.pick("مینوئل ریٹ", "Manual Price")
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (prod.autoPriceEnabled) {
+                                                        MaterialTheme.colorScheme.primary
+                                                    } else {
+                                                        SaffronSecondary
+                                                    },
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                                )
+                                            }
                                         }
                                     }
 
@@ -391,7 +492,10 @@ fun StockScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
                                             Text(
                                                 text = "${formatPkr(prod.sellingPrice, language)} / ${unitLabel(prod.unit, language)}",
                                                 style = MaterialTheme.typography.titleMedium,
@@ -475,9 +579,9 @@ fun StockScreen(
                                             }
                                         }
 
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                        Column(
+                                            horizontalAlignment = Alignment.End,
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
                                             FilledTonalButton(
                                                 onClick = { quickPriceProduct = prod },
@@ -497,25 +601,40 @@ fun StockScreen(
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             }
-                                            IconButton(
-                                                onClick = { movementProduct = prod },
-                                                modifier = Modifier.testTag("stock_inout_${prod.id}")
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(0.dp),
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.SwapVert,
-                                                    contentDescription = language.pick("اسٹاک ان/آؤٹ", "Stock In/Out"),
-                                                    tint = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                            IconButton(
-                                                onClick = { editingProduct = prod },
-                                                modifier = Modifier.testTag("edit_product_${prod.id}")
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Edit,
-                                                    contentDescription = language.pick("مکمل ترمیم", "Edit Item"),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                                                IconButton(
+                                                    onClick = { movementProduct = prod },
+                                                    modifier = Modifier.testTag("stock_inout_${prod.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.SwapVert,
+                                                        contentDescription = language.pick("اسٹاک ان/آؤٹ", "Stock In/Out"),
+                                                        tint = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { editingProduct = prod },
+                                                    modifier = Modifier.testTag("edit_product_${prod.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Edit,
+                                                        contentDescription = language.pick("مکمل ترمیم", "Edit Item"),
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = { deletingProduct = prod },
+                                                    modifier = Modifier.testTag("delete_product_${prod.id}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Delete,
+                                                        contentDescription = language.pick("آئٹم حذف کریں", "Delete Item"),
+                                                        tint = UdharCrimson
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -813,19 +932,144 @@ fun StockScreen(
         ProductEditorDialog(
             language = language,
             existing = editingProduct,
+            existingProducts = products,
             defaultMargin = defaultMarginPercent,
+            onSwitchToExisting = { matched ->
+                showAddProductDialog = false
+                editingProduct = matched
+            },
             onSave = { id, ur, en, cat, unit, cost, sell, margin, auto, stock, low, barcode ->
                 onSaveProduct(id, ur, en, cat, unit, cost, sell, margin, auto, stock, low, barcode)
                 showAddProductDialog = false
                 editingProduct = null
             },
-            onDelete = { id ->
-                onDeleteProduct(id)
+            onDelete = { prodToDelete ->
+                showAddProductDialog = false
                 editingProduct = null
+                deletingProduct = prodToDelete
             },
             onDismiss = {
                 showAddProductDialog = false
                 editingProduct = null
+            }
+        )
+    }
+
+    val targetToDelete = deletingProduct
+    if (targetToDelete != null) {
+        val isTargetPopulated = hasDataOrUsage(targetToDelete)
+        val emptyDuplicateSibling = duplicatePartnersMap[targetToDelete.id]
+            ?.firstOrNull { !hasDataOrUsage(it) }
+        AlertDialog(
+            onDismissRequest = { deletingProduct = null },
+            title = {
+                Text(
+                    text = language.pick(
+                        "آئٹم اسٹاک اور POS سے حذف کریں؟",
+                        "Delete Item from Stock & POS?"
+                    ),
+                    fontWeight = FontWeight.Bold,
+                    color = UdharCrimson
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = targetToDelete.nameUrdu.ifBlank { targetToDelete.nameEnglish },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${formatPkr(targetToDelete.sellingPrice, language)} / ${unitLabel(targetToDelete.unit, language)} • ${language.pick("اسٹاک", "Stock")}: ${formatQty(targetToDelete.stockQty)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (isTargetPopulated) {
+                        Surface(
+                            color = WarningAmber.copy(alpha = 0.16f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, WarningAmber.copy(alpha = 0.7f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(9.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = language.pick(
+                                        "خبردار! اس آئٹم میں پہلے سے اسٹاک، ریٹ یا POS ریکارڈ شامل ہے!",
+                                        "Warning! This item already has Stock, Price, or POS records!"
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = UdharCrimson
+                                )
+                                if (emptyDuplicateSibling != null) {
+                                    Text(
+                                        text = language.pick(
+                                            "اس کا خالی ڈپلیکیٹ \"${emptyDuplicateSibling.nameUrdu.ifBlank { emptyDuplicateSibling.nameEnglish }}\" موجود ہے۔ محفوظ طریقے سے صرف خالی والا حذف کریں:",
+                                            "An empty duplicate \"${emptyDuplicateSibling.nameEnglish.ifBlank { emptyDuplicateSibling.nameUrdu }}\" exists. Delete the empty one instead:"
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Button(
+                                        onClick = {
+                                            onDeleteProduct(emptyDuplicateSibling.id)
+                                            deletingProduct = null
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = ProfitGreen),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = language.pick(
+                                                "خالی والا حذف کریں (یہ محفوظ رکھیں)",
+                                                "Delete Empty Duplicate Instead (Keep This)"
+                                            ),
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Surface(
+                            color = ProfitGreen.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = language.pick(
+                                    "یہ آئٹم خالی ہے (اسٹاک 0، قیمت 0) — اسے حذف کرنے سے کوئی اسٹاک یا POS ریکارڈ ضائع نہیں ہوگا۔",
+                                    "This item is empty (0 stock, 0 price) — deleting it won't affect any active Stock or POS records."
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = ProfitGreen,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(9.dp)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteProduct(targetToDelete.id)
+                        deletingProduct = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = UdharCrimson),
+                    modifier = Modifier.testTag("confirm_delete_product_button")
+                ) {
+                    Text(
+                        if (isTargetPopulated) language.pick("پھر بھی حذف کریں", "Delete Anyway")
+                        else language.pick("حذف کریں", "Delete")
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingProduct = null }) {
+                    Text(language.pick("منسوخ", "Cancel"))
+                }
             }
         )
     }
@@ -1047,22 +1291,33 @@ private fun QuickPriceEditDialog(
 private fun ProductEditorDialog(
     language: AppLanguage,
     existing: Product?,
+    existingProducts: List<Product>,
     defaultMargin: Double,
+    onSwitchToExisting: (Product) -> Unit,
     onSave: (String?, String, String, ProductCategory, String, Double, Double, Double, Boolean, Double, Double, String) -> Unit,
-    onDelete: (String) -> Unit,
+    onDelete: (Product) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var nameUrdu by remember { mutableStateOf(existing?.nameUrdu ?: "") }
-    var nameEnglish by remember { mutableStateOf(existing?.nameEnglish ?: "") }
-    var category by remember { mutableStateOf(existing?.categoryEnum() ?: ProductCategory.OTHER) }
-    var unit by remember { mutableStateOf(existing?.unit ?: "kg") }
-    var costStr by remember { mutableStateOf(existing?.costPrice?.toLong()?.toString() ?: "") }
-    var marginStr by remember { mutableStateOf((existing?.marginPercent ?: defaultMargin).toString()) }
-    var autoPrice by remember { mutableStateOf(existing?.autoPriceEnabled ?: true) }
-    var sellStr by remember { mutableStateOf(existing?.sellingPrice?.toLong()?.toString() ?: "") }
-    var stockStr by remember { mutableStateOf(existing?.stockQty?.let { formatQty(it) } ?: "10") }
-    var lowStr by remember { mutableStateOf(existing?.lowStockThreshold?.let { formatQty(it) } ?: "5") }
-    var barcode by remember { mutableStateOf(existing?.barcode ?: "") }
+    var nameUrdu by remember(existing?.id) { mutableStateOf(existing?.nameUrdu ?: "") }
+    var nameEnglish by remember(existing?.id) { mutableStateOf(existing?.nameEnglish ?: "") }
+    var category by remember(existing?.id) { mutableStateOf(existing?.categoryEnum() ?: ProductCategory.OTHER) }
+    var unit by remember(existing?.id) { mutableStateOf(existing?.unit ?: "kg") }
+    var costStr by remember(existing?.id) { mutableStateOf(existing?.costPrice?.toLong()?.toString() ?: "") }
+    var marginStr by remember(existing?.id) { mutableStateOf((existing?.marginPercent ?: defaultMargin).toString()) }
+    var autoPrice by remember(existing?.id) { mutableStateOf(existing?.autoPriceEnabled ?: true) }
+    var sellStr by remember(existing?.id) { mutableStateOf(existing?.sellingPrice?.toLong()?.toString() ?: "") }
+    var stockStr by remember(existing?.id) { mutableStateOf(existing?.stockQty?.let { formatQty(it) } ?: "10") }
+    var lowStr by remember(existing?.id) { mutableStateOf(existing?.lowStockThreshold?.let { formatQty(it) } ?: "5") }
+    var barcode by remember(existing?.id) { mutableStateOf(existing?.barcode ?: "") }
+
+    val duplicateMatch = remember(nameUrdu, nameEnglish, existingProducts, existing?.id) {
+        CatalogNameMatcher.findDuplicateProduct(
+            products = existingProducts,
+            candidateUrdu = nameUrdu,
+            candidateEnglish = nameEnglish,
+            excludeId = existing?.id
+        )
+    }
 
     val parsedCost = costStr.toDoubleOrNull() ?: 0.0
     val parsedMargin = marginStr.toDoubleOrNull() ?: defaultMargin
@@ -1085,6 +1340,7 @@ private fun ProductEditorDialog(
                     value = nameUrdu,
                     onValueChange = { nameUrdu = it },
                     label = { Text("اردو نام (Urdu Name)*") },
+                    isError = duplicateMatch != null,
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1094,11 +1350,67 @@ private fun ProductEditorDialog(
                     value = nameEnglish,
                     onValueChange = { nameEnglish = it },
                     label = { Text("انگلش نام (English Name)") },
+                    isError = duplicateMatch != null,
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("product_english_name_input")
                 )
+                if (duplicateMatch != null) {
+                    Surface(
+                        color = UdharCrimson.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.2.dp, UdharCrimson.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("duplicate_product_warning")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.WarningAmber,
+                                    contentDescription = null,
+                                    tint = UdharCrimson,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = language.pick(
+                                        "یہ آئٹم پہلے سے موجود ہے!",
+                                        "This item already exists!"
+                                    ),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = UdharCrimson
+                                )
+                            }
+                            Text(
+                                text = "${duplicateMatch.nameUrdu.ifBlank { duplicateMatch.nameEnglish }} • ${formatPkr(duplicateMatch.sellingPrice, language)} / ${unitLabel(duplicateMatch.unit, language)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            FilledTonalButton(
+                                onClick = { onSwitchToExisting(duplicateMatch) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = language.pick(
+                                        "موجودہ آئٹم کھولیں (ترمیم کریں)",
+                                        "Open Existing Item to Edit"
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = costStr,
@@ -1268,7 +1580,7 @@ private fun ProductEditorDialog(
 
                 if (existing != null) {
                     OutlinedButton(
-                        onClick = { onDelete(existing.id) },
+                        onClick = { onDelete(existing) },
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(language.pick("آئٹم حذف کریں", "Delete Item"), color = UdharCrimson)
@@ -1295,7 +1607,7 @@ private fun ProductEditorDialog(
                         barcode
                     )
                 },
-                enabled = nameUrdu.isNotBlank() || nameEnglish.isNotBlank()
+                enabled = (nameUrdu.isNotBlank() || nameEnglish.isNotBlank()) && duplicateMatch == null
             ) {
                 Text(language.pick("محفوظ کریں", "Save"))
             }

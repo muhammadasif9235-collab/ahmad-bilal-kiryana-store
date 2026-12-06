@@ -12,6 +12,7 @@ import com.example.data.DailyPaymentSource
 import com.example.data.DonationEntryType
 import com.example.data.DonationStatus
 import com.example.data.DraftBillStorage
+import com.example.data.DuplicateCatalogItemException
 import com.example.data.LedgerEntry
 import com.example.data.LedgerEntryType
 import com.example.data.MaryamRationCatalogData
@@ -155,6 +156,32 @@ class ShopViewModel(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), ShopAnalytics())
 
+    val usedInStockOrPosIds: StateFlow<Set<String>> = combine(
+        stockMovementsState,
+        ordersState,
+        rationCardBillsState
+    ) { movState, ordState, billState ->
+        val movements = (movState as? UiState.Success)?.data ?: emptyList()
+        val orders = (ordState as? UiState.Success)?.data ?: emptyList()
+        val bills = (billState as? UiState.Success)?.data ?: emptyList()
+        buildSet {
+            movements.forEach { if (it.productId.isNotBlank()) add(it.productId) }
+            orders.forEach { ord ->
+                ord.items.forEach { if (it.productId.isNotBlank()) add(it.productId) }
+            }
+            bills.forEach { bill ->
+                bill.items.forEach { item ->
+                    if (item.productId.isNotBlank()) {
+                        add(item.productId)
+                        ShopRepository.RATION_TO_PRODUCT_ID_ALIAS[item.productId]?.let { add(it) }
+                    }
+                }
+            }
+        }
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
+
     private fun <T> Flow<T>.toUiState(label: String): StateFlow<UiState<T>> =
         this.map<T, UiState<T>> { UiState.Success(it) }
             .catch { error ->
@@ -220,8 +247,9 @@ class ShopViewModel(
             val alreadyMigrated = runCatching {
                 preferences.settingsFlow.first().unifiedCatalogMigrated
             }.getOrDefault(false)
-            repository.seedGujratCatalogIfEmpty()
+            repository.seedGujratCatalogIfEmpty(seedMissingDefaults = !alreadyMigrated)
             repository.seedMaryamRationItemsIfEmpty(seedDefaultItemsIfNeeded = !alreadyMigrated)
+            repository.deduplicateUnifiedCatalog()
             if (!alreadyMigrated) {
                 runCatching { preferences.markUnifiedCatalogMigrated() }
             }
@@ -670,7 +698,11 @@ class ShopViewModel(
                     "Item saved & synced to Stock and POS"
                 )
             }.onFailure { err ->
-                showMessage("آئٹم محفوظ نہ ہو سکا: ${err.localizedMessage}", "Save failed: ${err.localizedMessage}")
+                if (err is DuplicateCatalogItemException) {
+                    _statusBanner.value = err.localizedMessageFor(settings.value.language)
+                } else {
+                    showMessage("آئٹم محفوظ نہ ہو سکا: ${err.localizedMessage}", "Save failed: ${err.localizedMessage}")
+                }
             }
         }
     }
@@ -681,6 +713,32 @@ class ShopViewModel(
                 showMessage("آئٹم اسٹاک اور POS سے حذف کر دیا گیا", "Item deleted from Stock & POS")
             }.onFailure { err ->
                 showMessage("آئٹم حذف نہ ہو سکا: ${err.localizedMessage}", "Delete failed: ${err.localizedMessage}")
+            }
+        }
+    }
+
+    fun cleanEmptyDuplicates() {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.deduplicateUnifiedCatalog()
+            _isBusy.value = false
+            result.onSuccess { count ->
+                if (count > 0) {
+                    showMessage(
+                        "$count خالی ڈپلیکیٹ آئٹمز حذف ہو گئے (اسٹاک/POS والے تمام آئٹمز محفوظ ہیں)",
+                        "Removed $count empty duplicate items (all stocked/POS items kept safe)"
+                    )
+                } else {
+                    showMessage(
+                        "کوئی خالی ڈپلیکیٹ آئٹم موجود نہیں ملا",
+                        "No empty duplicate items found"
+                    )
+                }
+            }.onFailure { err ->
+                showMessage(
+                    "ڈپلیکیٹس صاف نہ ہو سکے: ${err.localizedMessage}",
+                    "Cleanup failed: ${err.localizedMessage}"
+                )
             }
         }
     }
@@ -1126,7 +1184,11 @@ class ShopViewModel(
                     "Item saved & synced to POS and Stock"
                 )
             }.onFailure { err ->
-                showMessage("محفوظ نہ ہو سکا: ${err.localizedMessage}", "Save failed: ${err.localizedMessage}")
+                if (err is DuplicateCatalogItemException) {
+                    _statusBanner.value = err.localizedMessageFor(settings.value.language)
+                } else {
+                    showMessage("محفوظ نہ ہو سکا: ${err.localizedMessage}", "Save failed: ${err.localizedMessage}")
+                }
             }
         }
     }
