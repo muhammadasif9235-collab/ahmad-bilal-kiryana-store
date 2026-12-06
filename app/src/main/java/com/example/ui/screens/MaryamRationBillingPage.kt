@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -90,6 +88,7 @@ import com.example.i18n.unitLabel
 import com.example.ui.components.InlineQuickMeasureAndRupeeStrip
 import com.example.ui.components.LtrCodeOutlinedTextField
 import com.example.ui.components.LtrCodeText
+import com.example.ui.components.PagedViewport
 import com.example.ui.components.PinnedBottomQuickMeasureBar
 import com.example.ui.components.QuickMeasureCalculator
 import com.example.ui.components.SharedBuyByRupeeDialog
@@ -134,6 +133,7 @@ fun MaryamRationBillingPage(
     var editingQtyItem by remember { mutableStateOf<RationCartItem?>(null) }
     var rupeeCalcItem by remember { mutableStateOf<RationCardItem?>(null) }
     var focusedItemId by remember { mutableStateOf<String?>(null) }
+    var itemsPage by remember { mutableIntStateOf(0) }
 
     val cartItems = draft.cartItems
     val cartMap = remember(cartItems) { cartItems.associateBy { it.item.id } }
@@ -373,11 +373,17 @@ fun MaryamRationBillingPage(
             ) {
                 OutlinedTextField(
                     value = searchQuery,
-                    onValueChange = { searchQuery = it },
+                    onValueChange = {
+                        searchQuery = it
+                        itemsPage = 0
+                    },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     trailingIcon = if (searchQuery.isNotBlank()) {
                         {
-                            IconButton(onClick = { searchQuery = "" }) {
+                            IconButton(onClick = {
+                                searchQuery = ""
+                                itemsPage = 0
+                            }) {
                                 Icon(Icons.Default.Close, contentDescription = language.pick("صاف کریں", "Clear"), modifier = Modifier.size(18.dp))
                             }
                         }
@@ -414,7 +420,10 @@ fun MaryamRationBillingPage(
             ) {
                 FilterChip(
                     selected = !showOnlySelected,
-                    onClick = { showOnlySelected = false },
+                    onClick = {
+                        showOnlySelected = false
+                        itemsPage = 0
+                    },
                     label = {
                         Text(
                             text = language.pick("تمام اشیاء (${catalogPlusDraftItems.size})", "All Items (${catalogPlusDraftItems.size})"),
@@ -431,7 +440,10 @@ fun MaryamRationBillingPage(
                 )
                 FilterChip(
                     selected = showOnlySelected,
-                    onClick = { showOnlySelected = true },
+                    onClick = {
+                        showOnlySelected = true
+                        itemsPage = 0
+                    },
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.ShoppingCart,
@@ -497,8 +509,7 @@ fun MaryamRationBillingPage(
                         .weight(1f)
                         .fillMaxWidth()
                         .testTag("ration_billing_items_list"),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 4.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(filteredItems, key = { it.id }) { item ->
                         val cartEntry = cartMap[item.id]
@@ -1001,14 +1012,15 @@ fun MaryamRationBillingPage(
                         )
                     }
                     Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         BILLING_FEE_PRESETS.forEach { preset ->
                             FilterChip(
                                 selected = editFeeStr.toLongOrNull() == preset,
                                 onClick = { editFeeStr = preset.toString() },
-                                label = { Text("Rs.$preset", style = MaterialTheme.typography.labelSmall) }
+                                label = { Text("$preset", style = MaterialTheme.typography.labelSmall, maxLines = 1) },
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }

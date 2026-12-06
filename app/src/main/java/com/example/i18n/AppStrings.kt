@@ -35,6 +35,21 @@ fun formatPkr(amount: Double, language: AppLanguage): String {
     return if (language == AppLanguage.URDU) "روپے $formatted" else "Rs. $formatted"
 }
 
+fun formatPkrExact(amount: Double, language: AppLanguage): String {
+    val cents = kotlin.math.round(amount * 100.0).toLong()
+    val isWhole = (cents % 100L) == 0L
+    val normalized = cents / 100.0
+    val formatted = try {
+        val nf = NumberFormat.getNumberInstance(Locale.US)
+        nf.minimumFractionDigits = if (isWhole) 0 else 2
+        nf.maximumFractionDigits = 2
+        nf.format(normalized)
+    } catch (_: Exception) {
+        if (isWhole) (cents / 100L).toString() else String.format(Locale.US, "%.2f", normalized)
+    }
+    return if (language == AppLanguage.URDU) "روپے $formatted" else "Rs. $formatted"
+}
+
 fun formatQty(qty: Double): String {
     return if (qty % 1.0 == 0.0) qty.toLong().toString() else String.format(Locale.US, "%.2f", qty).trimEnd('0').trimEnd('.')
 }

@@ -3,10 +3,11 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -91,6 +92,7 @@ import com.example.i18n.label
 import com.example.i18n.pick
 import com.example.i18n.unitLabel
 import com.example.ui.components.InlineQuickMeasureAndRupeeStrip
+import com.example.ui.components.PagedViewport
 import com.example.ui.components.PinnedBottomQuickMeasureBar
 import com.example.ui.components.PosLowStockWarningBanner
 import com.example.ui.components.QuickMeasureCalculator
@@ -125,6 +127,7 @@ private fun packPhoneIntoNote(phone: String, rawNote: String): String {
     return if (cleanPhone.isBlank()) rawNote else "\u001FCP:$cleanPhone\u001F$rawNote"
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun BillingScreen(
     language: AppLanguage,
@@ -161,6 +164,7 @@ fun BillingScreen(
     var customWeightProduct by remember { mutableStateOf<Product?>(null) }
     var rupeeCalcProduct by remember { mutableStateOf<Product?>(null) }
     var focusedProductId by remember { mutableStateOf<String?>(null) }
+    var productPage by remember { mutableIntStateOf(0) }
 
     val lowStockProducts = remember(products) { products.filter { it.isLowStock() } }
     val focusedProduct = remember(focusedProductId, products) {
@@ -266,7 +270,10 @@ fun BillingScreen(
                             lowStockProducts = lowStockProducts,
                             onOpenLowStockReport = onOpenLowStockReport,
                             showOnlyLowStockActive = showOnlyLowStock,
-                            onToggleLowStockFilter = { showOnlyLowStock = !showOnlyLowStock },
+                            onToggleLowStockFilter = {
+                                showOnlyLowStock = !showOnlyLowStock
+                                productPage = 0
+                            },
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
                         )
                     }
@@ -280,7 +287,10 @@ fun BillingScreen(
                 ) {
                     OutlinedTextField(
                         value = searchQuery,
-                        onValueChange = { searchQuery = it },
+                        onValueChange = {
+                            searchQuery = it
+                            productPage = 0
+                        },
                         placeholder = {
                             Text(
                                 language.pick("تلاش (آٹا، چینی)...", "Search item..."),
@@ -366,84 +376,105 @@ fun BillingScreen(
                     }
                 }
 
-                // 3. COMPACT CATEGORY CHIPS
-                Row(
+                // 3. FIT-TO-SCREEN CATEGORY CHIPS (FlowRow — zero horizontal scroll)
+                FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
                         .padding(horizontal = 12.dp, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     FilterChip(
                         selected = selectedCategory == null,
-                        onClick = { selectedCategory = null },
-                        label = { Text(language.pick("تمام اشیاء", "All"), style = MaterialTheme.typography.labelSmall) }
+                        onClick = {
+                            selectedCategory = null
+                            productPage = 0
+                        },
+                        label = { Text(language.pick("تمام", "All"), style = MaterialTheme.typography.labelSmall) },
+                        modifier = Modifier.height(30.dp)
                     )
                     ProductCategory.entries.forEach { cat ->
                         FilterChip(
                             selected = selectedCategory == cat,
-                            onClick = { selectedCategory = if (selectedCategory == cat) null else cat },
-                            label = { Text(cat.label(language), style = MaterialTheme.typography.labelSmall) }
+                            onClick = {
+                                selectedCategory = if (selectedCategory == cat) null else cat
+                                productPage = 0
+                            },
+                            label = { Text(cat.label(language), style = MaterialTheme.typography.labelSmall) },
+                            modifier = Modifier.height(30.dp)
                         )
                     }
                 }
 
-                // 4. EXPANDED ITEMS LIST (5-6 items visible at once)
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(
-                        start = 12.dp,
-                        end = 12.dp,
-                        top = 4.dp,
-                        bottom = 8.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(filteredProducts, key = { it.id }) { prod ->
-                        val inCart = cartMap[prod.id]
-                        val currentQty = inCart?.quantity ?: 0.0
-                        val activeRate = inCart?.effectivePrice ?: prod.sellingPrice
-                        val step = if (prod.isWeightBased()) WEIGHT_STEP_KG else 1.0
-                        BillingProductRow(
-                            product = prod,
-                            language = language,
-                            cartQty = currentQty,
-                            activeUnitPrice = activeRate,
-                            lineTotal = inCart?.lineTotal ?: 0.0,
-                            isFocused = focusedProductId == prod.id,
-                            onSelectFocus = { focusedProductId = prod.id },
-                            onIncrement = {
-                                focusedProductId = prod.id
-                                if (currentQty <= 0.0) onAddProductToCart(prod, 1.0)
-                                else onAddProductToCart(prod, step)
-                            },
-                            onDecrement = {
-                                focusedProductId = prod.id
-                                val next = currentQty - step
-                                onSetCartItemQuantity(prod.id, if (next <= 0.0005) 0.0 else next)
-                            },
-                            onSetQuickWeight = { weight ->
-                                focusedProductId = prod.id
-                                if (currentQty <= 0.0) onAddProductToCart(prod, weight)
-                                else onSetCartItemQuantity(prod.id, weight)
-                            },
-                            onSelectRupeeAmount = { amountPkr ->
-                                focusedProductId = prod.id
-                                val exactWeight = QuickMeasureCalculator.quantityForRupeeAmount(amountPkr.toDouble(), activeRate)
-                                if (exactWeight > 0.0) {
-                                    if (currentQty <= 0.0) onAddProductToCart(prod, exactWeight)
-                                    else onSetCartItemQuantity(prod.id, exactWeight)
-                                }
-                            },
-                            onOpenCustomWeight = {
-                                focusedProductId = prod.id
-                                customWeightProduct = prod
-                            },
-                            onOpenRupeeCalculator = {
-                                focusedProductId = prod.id
-                                rupeeCalcProduct = prod
-                            }
+                // 4. VERTICALLY SCROLLABLE ITEMS LIST (Continuous vertical scroll from bottom to top)
+                if (filteredProducts.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = language.pick("کوئی آئٹم نہیں ملا", "No items found"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(filteredProducts, key = { it.id }) { prod ->
+                            val inCart = cartMap[prod.id]
+                            val currentQty = inCart?.quantity ?: 0.0
+                            val activeRate = inCart?.effectivePrice ?: prod.sellingPrice
+                            val step = if (prod.isWeightBased()) WEIGHT_STEP_KG else 1.0
+                            BillingProductRow(
+                                product = prod,
+                                language = language,
+                                cartQty = currentQty,
+                                activeUnitPrice = activeRate,
+                                lineTotal = inCart?.lineTotal ?: 0.0,
+                                isFocused = focusedProductId == prod.id,
+                                onSelectFocus = { focusedProductId = prod.id },
+                                onIncrement = {
+                                    focusedProductId = prod.id
+                                    if (currentQty <= 0.0) onAddProductToCart(prod, 1.0)
+                                    else onAddProductToCart(prod, step)
+                                },
+                                onDecrement = {
+                                    focusedProductId = prod.id
+                                    val next = currentQty - step
+                                    onSetCartItemQuantity(prod.id, if (next <= 0.0005) 0.0 else next)
+                                },
+                                onSetQuickWeight = { weight ->
+                                    focusedProductId = prod.id
+                                    if (currentQty <= 0.0) onAddProductToCart(prod, weight)
+                                    else onSetCartItemQuantity(prod.id, weight)
+                                },
+                                onSelectRupeeAmount = { amountPkr ->
+                                    focusedProductId = prod.id
+                                    val exactWeight = QuickMeasureCalculator.quantityForRupeeAmount(amountPkr.toDouble(), activeRate)
+                                    if (exactWeight > 0.0) {
+                                        if (currentQty <= 0.0) onAddProductToCart(prod, exactWeight)
+                                        else onSetCartItemQuantity(prod.id, exactWeight)
+                                    }
+                                },
+                                onOpenCustomWeight = {
+                                    focusedProductId = prod.id
+                                    customWeightProduct = prod
+                                },
+                                onOpenRupeeCalculator = {
+                                    focusedProductId = prod.id
+                                    rupeeCalcProduct = prod
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -895,7 +926,10 @@ private fun OrdersHistoryList(
         return
     }
 
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         items(orders, key = { it.id }) { order ->
             val status = order.statusEnum()
             Card(modifier = Modifier.fillMaxWidth().clickable { onOpenReceipt(order) }, shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {

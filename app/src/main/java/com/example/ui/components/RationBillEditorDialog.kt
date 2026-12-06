@@ -3,7 +3,6 @@ package com.example.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -286,16 +285,21 @@ fun RationBillEditorDialog(
                         )
                     }
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         EDITOR_FEE_PRESETS.forEach { presetFee ->
                             FilterChip(
                                 selected = safeFee.toLong() == presetFee.toLong(),
                                 onClick = { feeDeductionStr = presetFee.toString() },
-                                label = { Text("Rs. $presetFee", style = MaterialTheme.typography.labelSmall) }
+                                label = {
+                                    Text(
+                                        text = "$presetFee",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1
+                                    )
+                                },
+                                modifier = Modifier.weight(1f)
                             )
                         }
                     }

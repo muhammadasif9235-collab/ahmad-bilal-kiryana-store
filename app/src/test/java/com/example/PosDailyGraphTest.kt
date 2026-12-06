@@ -2,15 +2,14 @@ package com.example
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import com.example.data.PosGraphAnalytics
 import com.example.data.RationBillDraft
 import com.example.data.RationCardBill
 import com.example.i18n.AppLanguage
+import com.example.i18n.formatPkrExact
 import com.example.ui.screens.MaryamRationCardScreen
 import com.example.ui.screens.PosCardMode
 import com.example.ui.screens.RationCardTab
@@ -113,6 +112,34 @@ class PosDailyGraphTest {
     }
 
     @Test
+    fun perCardGovtFeeCut_matchesExact232PercentFor3000Card() {
+        val fullCard = RationCardBill(
+            id = "c1",
+            subsidyLimit = 3000.0,
+            subsidyUsed = 3000.0,
+            feeDeduction = 0.0,
+            totalAmount = 3000.0
+        )
+        assertEquals(3000.0, PosGraphAnalytics.cardFeeBaseAmount(fullCard), 0.001)
+        assertEquals(69.60, PosGraphAnalytics.perCardGovtFeeCut(fullCard, 2.32), 0.001)
+        assertEquals(2930.40, PosGraphAnalytics.netCardAfterFee(fullCard, 2.32), 0.001)
+
+        val feeDeductedCard = RationCardBill(
+            id = "c2",
+            subsidyLimit = 3000.0,
+            subsidyUsed = 2900.0,
+            feeDeduction = 100.0,
+            cashTopUp = 500.0,
+            totalAmount = 3400.0
+        )
+        assertEquals(3000.0, PosGraphAnalytics.cardFeeBaseAmount(feeDeductedCard), 0.001)
+        assertEquals(69.60, PosGraphAnalytics.perCardGovtFeeCut(feeDeductedCard, 2.32), 0.001)
+        assertEquals(2930.40, PosGraphAnalytics.netCardAfterFee(feeDeductedCard, 2.32), 0.001)
+        assertEquals("روپے 69.60", formatPkrExact(69.60, AppLanguage.URDU))
+        assertEquals("روپے 2,930.40", formatPkrExact(2930.40, AppLanguage.URDU))
+    }
+
+    @Test
     fun switchingToDailyGraph_andTappingDifferentDateBar_updatesCountsFeesAndCardsList() {
         val nowCal = Calendar.getInstance()
         val year = nowCal.get(Calendar.YEAR)
@@ -188,21 +215,70 @@ class PosDailyGraphTest {
 
         composeRule.onNodeWithTag("daily_summary_card").assertIsDisplayed()
         composeRule.onNodeWithTag("daily_summary_cards_count").assertTextContains("1", substring = true)
-        composeRule.onNodeWithTag("daily_cards_list").performScrollToNode(hasTestTag("daily_card_item_card_today_1"))
         composeRule.onNodeWithTag("daily_card_item_card_today_1").assertIsDisplayed()
 
-        // Scroll back to header / chip and tap the other date's chip
-        composeRule.onNodeWithTag("daily_cards_list").performScrollToNode(hasTestTag("daily_summary_card"))
+        // Tap the other date's chip without scrolling
         composeRule.onNodeWithTag("daily_chip_$otherKey").performClick()
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("daily_summary_cards_count").assertTextContains("2", substring = true)
         composeRule.onNodeWithTag("daily_summary_total_amount").assertTextContains("10,000", substring = true)
         composeRule.onNodeWithTag("daily_summary_fee_cut").assertTextContains("232", substring = true)
-        composeRule.onNodeWithTag("daily_cards_list").performScrollToNode(hasTestTag("daily_card_item_card_other_1"))
         composeRule.onNodeWithTag("daily_card_item_card_other_1").assertIsDisplayed()
-        composeRule.onNodeWithTag("daily_cards_list").performScrollToNode(hasTestTag("daily_card_item_card_other_2"))
         composeRule.onNodeWithTag("daily_card_item_card_other_2").assertIsDisplayed()
         assertTrue(todayKey != otherKey)
+    }
+
+    @Test
+    fun dailyCardsList_paginatesOverflowOntoNextPageWithoutScrolling() {
+        val nowCal = Calendar.getInstance()
+        val monthKey = PosGraphAnalytics.formatMonthKey(nowCal.timeInMillis)
+        val manyCards = (1..8).map { idx ->
+            RationCardBill(
+                id = "pag_$idx",
+                billNumber = "RC-P$idx",
+                cardNumber = "6221 **** **** 100$idx",
+                beneficiaryName = "صارف $idx",
+                monthKey = monthKey,
+                subsidyLimit = 3000.0,
+                subsidyUsed = 3000.0,
+                totalAmount = 3000.0,
+                feeDeduction = 0.0,
+                createdAt = Timestamp(Date(nowCal.timeInMillis - idx * 60_000L))
+            )
+        }
+
+        composeRule.setContent {
+            KiryanaTheme(language = AppLanguage.URDU, darkTheme = false) {
+                MaryamRationCardScreen(
+                    language = AppLanguage.URDU,
+                    rationItems = emptyList(),
+                    rationBills = manyCards,
+                    scannedNfcCard = null,
+                    isBusy = false,
+                    onClearScannedNfc = {},
+                    onSaveRationItem = { _, _, _, _, _, _ -> },
+                    onDeleteRationItem = {},
+                    onCheckoutRationBill = { _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onOpenReceipt = {},
+                    onOpenCharityFund = {},
+                    draft = RationBillDraft(
+                        posModeName = PosCardMode.MARYAM_RATION.name,
+                        activeTabName = RationCardTab.GRAPH.name
+                    )
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pos_graph_mode_daily").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("daily_page_indicator").assertIsDisplayed()
+        composeRule.onNodeWithTag("daily_page_indicator").assertTextContains("1 /", substring = true)
+        composeRule.onNodeWithTag("daily_next_page_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("daily_page_indicator").assertTextContains("2 /", substring = true)
+        composeRule.onNodeWithTag("daily_card_item_pag_8").assertIsDisplayed()
     }
 }

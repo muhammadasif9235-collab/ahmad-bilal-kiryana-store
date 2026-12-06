@@ -13,11 +13,12 @@ data class MonthlyCardBucket(
 ) {
     val cardsCount: Int get() = logs.size
     val grossAmount: Double get() = logs.sumOf { it.totalAmount }
+    val feeBaseAmount: Double get() = logs.sumOf { PosGraphAnalytics.cardFeeBaseAmount(it) }
     val serviceFeeTotal: Double get() = logs.sumOf { it.feeDeduction.coerceAtLeast(0.0) }
     fun govtFeeCut(feeRatePercent: Double): Double =
-        (grossAmount * feeRatePercent.coerceIn(0.0, 100.0)) / 100.0
+        PosGraphAnalytics.roundMoney2((feeBaseAmount * feeRatePercent.coerceIn(0.0, 100.0)) / 100.0)
     fun netAfterFee(feeRatePercent: Double): Double =
-        (grossAmount - govtFeeCut(feeRatePercent)).coerceAtLeast(0.0)
+        PosGraphAnalytics.roundMoney2((feeBaseAmount - govtFeeCut(feeRatePercent)).coerceAtLeast(0.0))
 }
 
 data class DailyCardBucket(
@@ -30,14 +31,35 @@ data class DailyCardBucket(
 ) {
     val cardsCount: Int get() = logs.size
     val grossAmount: Double get() = logs.sumOf { it.totalAmount }
+    val feeBaseAmount: Double get() = logs.sumOf { PosGraphAnalytics.cardFeeBaseAmount(it) }
     val serviceFeeTotal: Double get() = logs.sumOf { it.feeDeduction.coerceAtLeast(0.0) }
     fun govtFeeCut(feeRatePercent: Double): Double =
-        (grossAmount * feeRatePercent.coerceIn(0.0, 100.0)) / 100.0
+        PosGraphAnalytics.roundMoney2((feeBaseAmount * feeRatePercent.coerceIn(0.0, 100.0)) / 100.0)
     fun netAfterFee(feeRatePercent: Double): Double =
-        (grossAmount - govtFeeCut(feeRatePercent)).coerceAtLeast(0.0)
+        PosGraphAnalytics.roundMoney2((feeBaseAmount - govtFeeCut(feeRatePercent)).coerceAtLeast(0.0))
 }
 
 object PosGraphAnalytics {
+
+    fun roundMoney2(value: Double): Double = kotlin.math.round(value * 100.0) / 100.0
+
+    /**
+     * Exact card swipe amount subject to POS bank fee (2.32%):
+     * - If subsidyUsed > 0, card swipe = subsidyUsed + feeDeduction (excluding extra cash top-up)
+     * - Otherwise (e.g. General Card or legacy entry), falls back to totalAmount.
+     */
+    fun cardFeeBaseAmount(bill: RationCardBill): Double =
+        if (bill.subsidyUsed > 0.0) {
+            (bill.subsidyUsed + bill.feeDeduction.coerceAtLeast(0.0)).coerceAtLeast(0.0)
+        } else {
+            bill.totalAmount.coerceAtLeast(0.0)
+        }
+
+    fun perCardGovtFeeCut(bill: RationCardBill, feeRatePercent: Double): Double =
+        roundMoney2((cardFeeBaseAmount(bill) * feeRatePercent.coerceIn(0.0, 100.0)) / 100.0)
+
+    fun netCardAfterFee(bill: RationCardBill, feeRatePercent: Double): Double =
+        roundMoney2((cardFeeBaseAmount(bill) - perCardGovtFeeCut(bill, feeRatePercent)).coerceAtLeast(0.0))
 
     private val dateKeyFmt = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
     private val monthKeyFmt = ThreadLocal.withInitial { SimpleDateFormat("yyyy-MM", Locale.US) }

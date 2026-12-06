@@ -1,23 +1,20 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Close
@@ -140,6 +137,7 @@ object QuickMeasureCalculator {
         currentLineTotal > 0.0 && abs(currentLineTotal - amountPkr.toDouble()) < 0.5
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InlineQuickMeasureAndRupeeStrip(
     unit: String,
@@ -159,15 +157,13 @@ fun InlineQuickMeasureAndRupeeStrip(
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(5.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        // Row 1: Quick Weight / Pack Quantity pills
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically
+        // Row 1: Screen-fitted Weight / Pack Quantity grid (zero horizontal scroll)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             if (isWeightUnit) {
                 QuickMeasureCalculator.WEIGHT_PRESETS.forEach { preset ->
@@ -179,6 +175,9 @@ fun InlineQuickMeasureAndRupeeStrip(
                         selectedContent = Color.White,
                         unselectedContainer = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                         unselectedContent = MaterialTheme.colorScheme.onSurface,
+                        minHeightDp = 28,
+                        horizontalPadDp = 7,
+                        verticalPadDp = 4,
                         onClick = { onSelectWeight(preset.weight) },
                         modifier = if (testTagPrefix != null) Modifier.testTag("${testTagPrefix}_w_${preset.keyTag}") else Modifier
                     )
@@ -194,6 +193,9 @@ fun InlineQuickMeasureAndRupeeStrip(
                         selectedContent = Color.White,
                         unselectedContainer = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                         unselectedContent = MaterialTheme.colorScheme.onSurface,
+                        minHeightDp = 28,
+                        horizontalPadDp = 7,
+                        verticalPadDp = 4,
                         onClick = { onSelectWeight(presetQty) },
                         modifier = if (testTagPrefix != null) Modifier.testTag("${testTagPrefix}_q_${presetQty.toInt()}") else Modifier
                     )
@@ -208,23 +210,24 @@ fun InlineQuickMeasureAndRupeeStrip(
                 unselectedContainer = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
                 unselectedContent = accentColor,
                 borderColor = accentColor.copy(alpha = 0.45f),
+                minHeightDp = 28,
+                horizontalPadDp = 7,
+                verticalPadDp = 4,
                 onClick = onOpenCustomWeight,
                 modifier = if (testTagPrefix != null) Modifier.testTag("${testTagPrefix}_custom_w") else Modifier
             )
         }
 
-        // Row 2: Quick Rupee Amount pills (Rs. 50, 100, 200, 300, 400, 500, 1000 + Custom)
+        // Row 2: Screen-fitted Rupee Amount grid (Rs. 50, 100, 200, 300, 400, 500, 1000 + Custom)
         if (unitPrice > 0.0) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalAlignment = Alignment.CenterVertically
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 QuickMeasureCalculator.RUPEE_PRESETS.forEach { amt ->
                     val selected = QuickMeasureCalculator.isRupeeSelected(currentLineTotal, amt)
-                    val label = language.pick("$amt روپے", "Rs. $amt")
+                    val label = language.pick("$amt روپے", "Rs.$amt")
                     QuickPillChip(
                         text = label,
                         selected = selected,
@@ -233,6 +236,9 @@ fun InlineQuickMeasureAndRupeeStrip(
                         unselectedContainer = GoldShimmer.copy(alpha = 0.16f),
                         unselectedContent = MaterialTheme.colorScheme.onSurface,
                         borderColor = if (selected) SaffronSecondary else SaffronSecondary.copy(alpha = 0.45f),
+                        minHeightDp = 28,
+                        horizontalPadDp = 7,
+                        verticalPadDp = 4,
                         onClick = { onSelectRupeeAmount(amt) },
                         modifier = if (testTagPrefix != null) Modifier.testTag("${testTagPrefix}_rs_$amt") else Modifier
                     )
@@ -246,6 +252,9 @@ fun InlineQuickMeasureAndRupeeStrip(
                     unselectedContainer = GoldShimmer.copy(alpha = 0.12f),
                     unselectedContent = SaffronSecondary,
                     borderColor = SaffronSecondary.copy(alpha = 0.5f),
+                    minHeightDp = 28,
+                    horizontalPadDp = 7,
+                    verticalPadDp = 4,
                     onClick = onOpenCustomRupee,
                     modifier = if (testTagPrefix != null) Modifier.testTag("${testTagPrefix}_custom_rs") else Modifier
                 )
@@ -254,6 +263,7 @@ fun InlineQuickMeasureAndRupeeStrip(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PinnedBottomQuickMeasureBar(
     itemName: String,
@@ -357,127 +367,140 @@ fun PinnedBottomQuickMeasureBar(
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
 
-            // Row 1: Weight / Measure Presets
+            // Row 1: Weight / Measure Presets (Wrapped cleanly inside screen width — zero scroll)
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.Top
             ) {
                 Icon(
                     imageVector = Icons.Default.Scale,
                     contentDescription = null,
                     tint = accentColor,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.padding(top = 8.dp).size(16.dp)
                 )
-                if (isWeightUnit) {
-                    QuickMeasureCalculator.WEIGHT_PRESETS.forEach { preset ->
-                        val selected = QuickMeasureCalculator.isWeightSelected(currentQty, preset.weight)
-                        QuickPillChip(
-                            text = preset.barLabel(unit, language),
-                            selected = selected,
-                            selectedContainer = accentColor,
-                            selectedContent = Color.White,
-                            unselectedContainer = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                            unselectedContent = MaterialTheme.colorScheme.onSurface,
-                            minHeightDp = 36,
-                            onClick = { onSelectWeight(preset.weight) },
-                            modifier = Modifier.testTag("${testTagPrefix}_bottom_weight_${preset.keyTag}")
-                        )
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (isWeightUnit) {
+                        QuickMeasureCalculator.WEIGHT_PRESETS.forEach { preset ->
+                            val selected = QuickMeasureCalculator.isWeightSelected(currentQty, preset.weight)
+                            QuickPillChip(
+                                text = preset.barLabel(unit, language),
+                                selected = selected,
+                                selectedContainer = accentColor,
+                                selectedContent = Color.White,
+                                unselectedContainer = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                unselectedContent = MaterialTheme.colorScheme.onSurface,
+                                minHeightDp = 34,
+                                horizontalPadDp = 8,
+                                onClick = { onSelectWeight(preset.weight) },
+                                modifier = Modifier.testTag("${testTagPrefix}_bottom_weight_${preset.keyTag}")
+                            )
+                        }
+                    } else {
+                        QuickMeasureCalculator.PACK_QTY_PRESETS.forEach { qty ->
+                            val selected = QuickMeasureCalculator.isWeightSelected(currentQty, qty)
+                            QuickPillChip(
+                                text = "${QuickMeasureCalculator.formatExactQty3(qty)} ${unitLabel(unit, language)}",
+                                selected = selected,
+                                selectedContainer = accentColor,
+                                selectedContent = Color.White,
+                                unselectedContainer = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+                                unselectedContent = MaterialTheme.colorScheme.onSurface,
+                                minHeightDp = 34,
+                                horizontalPadDp = 8,
+                                onClick = { onSelectWeight(qty) },
+                                modifier = Modifier.testTag("${testTagPrefix}_bottom_qty_${qty.toInt()}")
+                            )
+                        }
+                        listOf(
+                            QuickMeasureCalculator.WEIGHT_PRESETS[1],
+                            QuickMeasureCalculator.WEIGHT_PRESETS[2]
+                        ).forEach { fracPreset ->
+                            val selected = QuickMeasureCalculator.isWeightSelected(currentQty, fracPreset.weight)
+                            QuickPillChip(
+                                text = fracPreset.inlineLabel("kg", language),
+                                selected = selected,
+                                selectedContainer = accentColor,
+                                selectedContent = Color.White,
+                                unselectedContainer = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                                unselectedContent = MaterialTheme.colorScheme.onSurface,
+                                minHeightDp = 34,
+                                horizontalPadDp = 8,
+                                onClick = { onSelectWeight(fracPreset.weight) },
+                                modifier = Modifier.testTag("${testTagPrefix}_bottom_weight_${fracPreset.keyTag}")
+                            )
+                        }
                     }
-                } else {
-                    QuickMeasureCalculator.PACK_QTY_PRESETS.forEach { qty ->
-                        val selected = QuickMeasureCalculator.isWeightSelected(currentQty, qty)
-                        QuickPillChip(
-                            text = "${QuickMeasureCalculator.formatExactQty3(qty)} ${unitLabel(unit, language)}",
-                            selected = selected,
-                            selectedContainer = accentColor,
-                            selectedContent = Color.White,
-                            unselectedContainer = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-                            unselectedContent = MaterialTheme.colorScheme.onSurface,
-                            minHeightDp = 36,
-                            onClick = { onSelectWeight(qty) },
-                            modifier = Modifier.testTag("${testTagPrefix}_bottom_qty_${qty.toInt()}")
-                        )
-                    }
-                    // Also provide 0.25 and 0.5 fractional shortcuts if an item defaults to pack/bag
-                    listOf(
-                        QuickMeasureCalculator.WEIGHT_PRESETS[1],
-                        QuickMeasureCalculator.WEIGHT_PRESETS[2]
-                    ).forEach { fracPreset ->
-                        val selected = QuickMeasureCalculator.isWeightSelected(currentQty, fracPreset.weight)
-                        QuickPillChip(
-                            text = fracPreset.inlineLabel("kg", language),
-                            selected = selected,
-                            selectedContainer = accentColor,
-                            selectedContent = Color.White,
-                            unselectedContainer = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            unselectedContent = MaterialTheme.colorScheme.onSurface,
-                            minHeightDp = 36,
-                            onClick = { onSelectWeight(fracPreset.weight) },
-                            modifier = Modifier.testTag("${testTagPrefix}_bottom_weight_${fracPreset.keyTag}")
-                        )
-                    }
-                }
 
-                QuickPillChip(
-                    text = language.pick("کسٹم وزن", "Custom Qty"),
-                    selected = false,
-                    selectedContainer = accentColor,
-                    selectedContent = Color.White,
-                    unselectedContainer = accentColor.copy(alpha = 0.1f),
-                    unselectedContent = accentColor,
-                    borderColor = accentColor.copy(alpha = 0.45f),
-                    minHeightDp = 36,
-                    onClick = onOpenCustomWeight,
-                    modifier = Modifier.testTag("${testTagPrefix}_bottom_custom_weight")
-                )
+                    QuickPillChip(
+                        text = language.pick("کسٹم وزن", "Custom Qty"),
+                        selected = false,
+                        selectedContainer = accentColor,
+                        selectedContent = Color.White,
+                        unselectedContainer = accentColor.copy(alpha = 0.1f),
+                        unselectedContent = accentColor,
+                        borderColor = accentColor.copy(alpha = 0.45f),
+                        minHeightDp = 34,
+                        horizontalPadDp = 8,
+                        onClick = onOpenCustomWeight,
+                        modifier = Modifier.testTag("${testTagPrefix}_bottom_custom_weight")
+                    )
+                }
             }
 
-            // Row 2: Rupee Amount Presets
+            // Row 2: Rupee Amount Presets (Wrapped cleanly inside screen width — zero scroll)
             if (unitPrice > 0.0) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) {
                     Icon(
                         imageVector = Icons.Default.Calculate,
                         contentDescription = null,
                         tint = SaffronSecondary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.padding(top = 8.dp).size(16.dp)
                     )
-                    QuickMeasureCalculator.RUPEE_PRESETS.forEach { amt ->
-                        val selected = QuickMeasureCalculator.isRupeeSelected(currentLineTotal, amt)
+                    FlowRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        QuickMeasureCalculator.RUPEE_PRESETS.forEach { amt ->
+                            val selected = QuickMeasureCalculator.isRupeeSelected(currentLineTotal, amt)
+                            QuickPillChip(
+                                text = language.pick("$amt روپے", "Rs.$amt"),
+                                selected = selected,
+                                selectedContainer = SaffronSecondary,
+                                selectedContent = Color.White,
+                                unselectedContainer = GoldShimmer.copy(alpha = 0.2f),
+                                unselectedContent = MaterialTheme.colorScheme.onSurface,
+                                borderColor = if (selected) SaffronSecondary else SaffronSecondary.copy(alpha = 0.45f),
+                                minHeightDp = 34,
+                                horizontalPadDp = 8,
+                                onClick = { onSelectRupeeAmount(amt) },
+                                modifier = Modifier.testTag("${testTagPrefix}_bottom_rupee_$amt")
+                            )
+                        }
+
                         QuickPillChip(
-                            text = language.pick("$amt روپے", "Rs. $amt"),
-                            selected = selected,
+                            text = language.pick("اپنی رقم", "Other Rs."),
+                            selected = false,
                             selectedContainer = SaffronSecondary,
                             selectedContent = Color.White,
-                            unselectedContainer = GoldShimmer.copy(alpha = 0.2f),
-                            unselectedContent = MaterialTheme.colorScheme.onSurface,
-                            borderColor = if (selected) SaffronSecondary else SaffronSecondary.copy(alpha = 0.45f),
-                            minHeightDp = 36,
-                            onClick = { onSelectRupeeAmount(amt) },
-                            modifier = Modifier.testTag("${testTagPrefix}_bottom_rupee_$amt")
+                            unselectedContainer = GoldShimmer.copy(alpha = 0.12f),
+                            unselectedContent = SaffronSecondary,
+                            borderColor = SaffronSecondary.copy(alpha = 0.55f),
+                            minHeightDp = 34,
+                            horizontalPadDp = 8,
+                            onClick = onOpenCustomRupee,
+                            modifier = Modifier.testTag("${testTagPrefix}_bottom_custom_rupee")
                         )
                     }
-
-                    QuickPillChip(
-                        text = language.pick("اپنی رقم", "Other Rs."),
-                        selected = false,
-                        selectedContainer = SaffronSecondary,
-                        selectedContent = Color.White,
-                        unselectedContainer = GoldShimmer.copy(alpha = 0.12f),
-                        unselectedContent = SaffronSecondary,
-                        borderColor = SaffronSecondary.copy(alpha = 0.55f),
-                        minHeightDp = 36,
-                        onClick = onOpenCustomRupee,
-                        modifier = Modifier.testTag("${testTagPrefix}_bottom_custom_rupee")
-                    )
                 }
             }
         }
@@ -495,7 +518,9 @@ private fun QuickPillChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     borderColor: Color? = null,
-    minHeightDp: Int = 32
+    minHeightDp: Int = 32,
+    horizontalPadDp: Int = 9,
+    verticalPadDp: Int = 5
 ) {
     Surface(
         onClick = onClick,
@@ -506,12 +531,12 @@ private fun QuickPillChip(
         modifier = modifier.heightIn(min = minHeightDp.dp)
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = horizontalPadDp.dp, vertical = verticalPadDp.dp),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = text,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
                 maxLines = 1
             )
@@ -519,6 +544,7 @@ private fun QuickPillChip(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SharedCustomWeightDialog(
     itemName: String,
@@ -555,8 +581,8 @@ fun SharedCustomWeightDialog(
         },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = "$itemName • ${formatPkr(unitPrice, language)} / ${unitLabel(unit, language)}",
@@ -565,12 +591,11 @@ fun SharedCustomWeightDialog(
                     fontWeight = FontWeight.SemiBold
                 )
 
-                // Quick weight / pack preset chips right inside dialog
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                // Quick weight / pack preset chips right inside dialog (FlowRow — zero horizontal scroll)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     if (isWeight) {
                         QuickMeasureCalculator.WEIGHT_PRESETS.forEach { preset ->
@@ -659,6 +684,7 @@ fun SharedCustomWeightDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SharedBuyByRupeeDialog(
     itemName: String,
@@ -687,8 +713,8 @@ fun SharedBuyByRupeeDialog(
         },
         text = {
             Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
                     text = "$itemName • ${formatPkr(unitPrice, language)} / ${unitLabel(unit, language)}",
@@ -696,11 +722,10 @@ fun SharedBuyByRupeeDialog(
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     QuickMeasureCalculator.RUPEE_PRESETS.forEach { presetAmt ->
                         FilterChip(
@@ -708,7 +733,7 @@ fun SharedBuyByRupeeDialog(
                             onClick = { amountStr = presetAmt.toString() },
                             label = {
                                 Text(
-                                    text = language.pick("$presetAmt روپے", "Rs. $presetAmt"),
+                                    text = language.pick("$presetAmt روپے", "Rs.$presetAmt"),
                                     style = MaterialTheme.typography.labelSmall
                                 )
                             }

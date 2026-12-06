@@ -3,10 +3,11 @@ package com.example.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,8 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -80,6 +79,7 @@ import com.example.i18n.pick
 import com.example.services.ReceiptPrintHelper
 import com.example.ui.components.LiveCalculatorAmountField
 import com.example.ui.components.LiveCalculatorEngine
+import com.example.ui.components.PagedViewport
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.EmeraldPrimaryDark
 import com.example.ui.theme.GoldShimmer
@@ -107,6 +107,7 @@ fun isManualRoznamchaEntry(entry: DailyCashEntry): Boolean {
     return true
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DailyRoznamchaScreen(
     language: AppLanguage,
@@ -129,6 +130,7 @@ fun DailyRoznamchaScreen(
     var activeTab by remember { mutableIntStateOf(0) } // 0 = Entries, 1 = Summary & PDF
     var selectedPeriod by remember { mutableStateOf(RoznamchaPeriod.TODAY) }
     var searchQuery by remember { mutableStateOf("") }
+    var ledgerPage by remember { mutableIntStateOf(0) }
     var dialogEntryType by remember { mutableStateOf<DailyCashType?>(null) }
     var editingEntry by remember { mutableStateOf<DailyCashEntry?>(null) }
 
@@ -316,29 +318,36 @@ fun DailyRoznamchaScreen(
                     }
                 }
 
-                // Period Filter Chips + Search Bar
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                // Period Filter Chips (FlowRow — zero horizontal scroll) + Search Bar
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     RoznamchaPeriod.entries.forEach { period ->
                         FilterChip(
                             selected = selectedPeriod == period,
-                            onClick = { selectedPeriod = period },
+                            onClick = {
+                                selectedPeriod = period
+                                ledgerPage = 0
+                            },
                             label = { Text(language.pick(period.urduLabel, period.englishLabel), style = MaterialTheme.typography.labelSmall) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = RoznamchaJade,
                                 selectedLabelColor = Color.White,
                                 containerColor = MaterialTheme.colorScheme.surface
                             ),
-                            modifier = Modifier.testTag("roznamcha_filter_${period.name.lowercase()}")
+                            modifier = Modifier.height(30.dp).testTag("roznamcha_filter_${period.name.lowercase()}")
                         )
                     }
                 }
 
                 OutlinedTextField(
                     value = searchQuery,
-                    onValueChange = { searchQuery = it },
+                    onValueChange = {
+                        searchQuery = it
+                        ledgerPage = 0
+                    },
                     placeholder = { Text(language.pick("تاریخ، تفصیل یا رقم تلاش کریں...", "Search date, note, or amount..."), style = MaterialTheme.typography.bodySmall) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                     singleLine = true,
@@ -350,8 +359,8 @@ fun DailyRoznamchaScreen(
                     modifier = Modifier.fillMaxWidth().testTag("roznamcha_search_input")
                 )
 
-                // Scrollable Cashbook Ledger List
-                if (groupedByDate.isEmpty()) {
+                // Screen-fitted Paginated Cashbook Ledger (Zero scroll — Next/Prev Page bar)
+                if (filteredEntries.isEmpty()) {
                     Card(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         shape = RoundedCornerShape(18.dp),
@@ -372,92 +381,74 @@ fun DailyRoznamchaScreen(
                         }
                     }
                 } else {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f).fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        groupedByDate.forEach { (dateKey, dayList) ->
-                            val dayIn = dayList.filter { it.entryTypeEnum() == DailyCashType.CASH_IN }.sumOf { it.amount }
-                            val dayOut = dayList.filter { it.entryTypeEnum() == DailyCashType.CASH_OUT }.sumOf { it.amount }
-                            val dayNet = dayIn - dayOut
-
-                            item(key = "header_$dateKey") {
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
+                    PagedViewport(
+                        items = filteredEntries,
+                        estimatedItemHeightDp = 76.dp,
+                        currentPage = ledgerPage,
+                        onPageChange = { ledgerPage = it },
+                        language = language,
+                        itemSpacingDp = 8.dp,
+                        minItemsPerPage = 2,
+                        maxItemsPerPage = 8,
+                        testTagPrefix = "roznamcha",
+                        accentColor = RoznamchaJade,
+                        modifier = Modifier.weight(1f).fillMaxWidth()
+                    ) { entry ->
+                        val isIn = entry.entryTypeEnum() == DailyCashType.CASH_IN
+                        val modeLabel = when (entry.paymentSourceEnum()) {
+                            DailyPaymentSource.CASH -> language.pick("نقد", "Cash")
+                            DailyPaymentSource.ONLINE -> language.pick("آن لائن", "Online")
+                            DailyPaymentSource.HBL_QR -> language.pick("بینک QR", "Bank QR")
+                        }
+                        Card(
+                            modifier = Modifier.fillMaxWidth().clickable { editingEntry = entry; dialogEntryType = entry.entryTypeEnum() },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, if (isIn) ProfitGreen.copy(alpha = 0.35f) else UdharCrimson.copy(alpha = 0.35f)),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth().padding(11.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Surface(
+                                        color = if (isIn) ProfitGreen.copy(alpha = 0.14f) else UdharCrimson.copy(alpha = 0.14f),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.size(38.dp)
                                     ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Icon(Icons.Default.CalendarToday, contentDescription = null, tint = RoznamchaJade, modifier = Modifier.size(14.dp))
-                                            Text(dateKey, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = RoznamchaJade)
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = if (isIn) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
+                                                contentDescription = null,
+                                                tint = if (isIn) ProfitGreen else UdharCrimson,
+                                                modifier = Modifier.size(19.dp)
+                                            )
                                         }
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "+${dayIn.toLong()}  |  -${dayOut.toLong()}  |  ${language.pick("بچت", "Net")}: ${dayNet.toLong()}",
-                                            style = MaterialTheme.typography.labelSmall,
+                                            text = entry.categoryOrTitle.ifBlank { if (isIn) language.pick("دستی سیل / آمدن", "Manual Cash In") else language.pick("اخراجات / خریداری", "Cash Out Expense") },
+                                            style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (dayNet >= 0.0) ProfitGreen else UdharCrimson
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
+                                        Text(
+                                            text = "$modeLabel • ${dateFormatter.format(Date(entry.entryDateMs))} • ${timeFormatter.format(Date(entry.entryDateMs))}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (entry.note.isNotBlank()) {
+                                            Text(entry.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
                                 }
-                            }
-
-                            items(dayList, key = { it.id }) { entry ->
-                                val isIn = entry.entryTypeEnum() == DailyCashType.CASH_IN
-                                val modeLabel = when (entry.paymentSourceEnum()) {
-                                    DailyPaymentSource.CASH -> language.pick("نقد", "Cash")
-                                    DailyPaymentSource.ONLINE -> language.pick("آن لائن", "Online")
-                                    DailyPaymentSource.HBL_QR -> language.pick("بینک QR", "Bank QR")
-                                }
-                                Card(
-                                    modifier = Modifier.fillMaxWidth().clickable { editingEntry = entry; dialogEntryType = entry.entryTypeEnum() },
-                                    shape = RoundedCornerShape(14.dp),
-                                    border = BorderStroke(1.dp, if (isIn) ProfitGreen.copy(alpha = 0.35f) else UdharCrimson.copy(alpha = 0.35f)),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                                ) {
-                                    Row(modifier = Modifier.fillMaxWidth().padding(11.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Row(modifier = Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Surface(
-                                                color = if (isIn) ProfitGreen.copy(alpha = 0.14f) else UdharCrimson.copy(alpha = 0.14f),
-                                                shape = RoundedCornerShape(10.dp),
-                                                modifier = Modifier.size(38.dp)
-                                            ) {
-                                                Box(contentAlignment = Alignment.Center) {
-                                                    Icon(
-                                                        imageVector = if (isIn) Icons.Default.ArrowDownward else Icons.Default.ArrowUpward,
-                                                        contentDescription = null,
-                                                        tint = if (isIn) ProfitGreen else UdharCrimson,
-                                                        modifier = Modifier.size(19.dp)
-                                                    )
-                                                }
-                                            }
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = entry.categoryOrTitle.ifBlank { if (isIn) language.pick("دستی سیل / آمدن", "Manual Cash In") else language.pick("اخراجات / خریداری", "Cash Out Expense") },
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text("$modeLabel • ${timeFormatter.format(Date(entry.entryDateMs))}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                                if (entry.note.isNotBlank()) {
-                                                    Text(entry.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                }
-                                            }
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Column(horizontalAlignment = Alignment.End) {
-                                                Text((if (isIn) "+" else "-") + formatPkr(entry.amount, language), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = if (isIn) ProfitGreen else UdharCrimson)
-                                                Text(if (isIn) language.pick("کیش اِن", "Cash In") else language.pick("کیش آؤٹ", "Cash Out"), style = MaterialTheme.typography.labelSmall, color = if (isIn) ProfitGreen else UdharCrimson)
-                                            }
-                                            IconButton(onClick = { editingEntry = entry; dialogEntryType = entry.entryTypeEnum() }) {
-                                                Icon(Icons.Default.Edit, contentDescription = null, tint = RoznamchaJade, modifier = Modifier.size(18.dp))
-                                            }
-                                        }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text((if (isIn) "+" else "-") + formatPkr(entry.amount, language), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = if (isIn) ProfitGreen else UdharCrimson)
+                                        Text(if (isIn) language.pick("کیش اِن", "Cash In") else language.pick("کیش آؤٹ", "Cash Out"), style = MaterialTheme.typography.labelSmall, color = if (isIn) ProfitGreen else UdharCrimson)
+                                    }
+                                    IconButton(onClick = { editingEntry = entry; dialogEntryType = entry.entryTypeEnum() }) {
+                                        Icon(Icons.Default.Edit, contentDescription = null, tint = RoznamchaJade, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }

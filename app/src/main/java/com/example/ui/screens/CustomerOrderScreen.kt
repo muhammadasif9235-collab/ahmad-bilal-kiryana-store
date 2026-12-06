@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -79,6 +77,7 @@ import com.example.i18n.unitLabel
 import com.example.services.DetectedLocation
 import com.example.services.LocationHelper
 import com.example.services.ReceiptPrintHelper
+import com.example.ui.components.PagedViewport
 import com.example.ui.theme.GoldShimmer
 import com.example.ui.theme.OrderExpressOrange
 import com.example.ui.theme.OrderOceanSky
@@ -105,6 +104,7 @@ fun CustomerOrderScreen(
     var addressText by remember { mutableStateOf("") }
     var customOrderNote by remember { mutableStateOf("") }
     var productSearch by remember { mutableStateOf("") }
+    var itemsPage by remember { mutableIntStateOf(0) }
 
     var detectedLocation by remember { mutableStateOf<DetectedLocation?>(null) }
     var isDetectingGps by remember { mutableStateOf(false) }
@@ -164,10 +164,9 @@ fun CustomerOrderScreen(
 
     val filteredProducts = remember(products, productSearch) {
         val q = productSearch.trim()
-        val list = if (q.isBlank()) products else products.filter {
+        if (q.isBlank()) products else products.filter {
             it.nameUrdu.contains(q, true) || it.nameEnglish.contains(q, true)
         }
-        list.take(30)
     }
 
     val selectedOrderItems = remember(products, selectedQuantities.toMap()) {
@@ -390,7 +389,10 @@ fun CustomerOrderScreen(
                 // Step 1: Search & Item Picker inside weight(1f)
                 OutlinedTextField(
                     value = productSearch,
-                    onValueChange = { productSearch = it },
+                    onValueChange = {
+                        productSearch = it
+                        itemsPage = 0
+                    },
                     placeholder = { Text(language.pick("آٹا، چینی، گھی، چاول تلاش کریں...", "Search flour, sugar, ghee, rice...")) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     singleLine = true,
@@ -402,11 +404,19 @@ fun CustomerOrderScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    items(filteredProducts, key = { it.id }) { prod ->
+                PagedViewport(
+                    items = filteredProducts,
+                    estimatedItemHeightDp = 64.dp,
+                    currentPage = itemsPage,
+                    onPageChange = { itemsPage = it },
+                    language = language,
+                    itemSpacingDp = 6.dp,
+                    minItemsPerPage = 2,
+                    maxItemsPerPage = 9,
+                    testTagPrefix = "order_items",
+                    accentColor = OrderOceanSky,
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) { prod ->
                         val qty = selectedQuantities[prod.id] ?: 0.0
                         Card(
                             modifier = Modifier.fillMaxWidth(),
@@ -452,7 +462,6 @@ fun CustomerOrderScreen(
                                 }
                             }
                         }
-                    }
                 }
             }
 

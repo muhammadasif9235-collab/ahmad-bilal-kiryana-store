@@ -53,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -80,6 +81,7 @@ import com.example.services.ReceiptFormatter
 import com.example.services.ReceiptPrintHelper
 import com.example.ui.components.LiveCalculatorAmountField
 import com.example.ui.components.LiveCalculatorEngine
+import com.example.ui.components.PagedViewport
 import com.example.ui.theme.GoldShimmer
 import com.example.ui.theme.KhataRoyalIndigo
 import com.example.ui.theme.KhataViolet
@@ -116,6 +118,7 @@ fun KhataScreen(
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
+    var customerPage by remember { mutableIntStateOf(0) }
     var showAddCustomerDialog by remember { mutableStateOf(false) }
     var selectedCustomerId by remember { mutableStateOf<String?>(null) }
 
@@ -199,7 +202,10 @@ fun KhataScreen(
 
             OutlinedTextField(
                 value = searchQuery,
-                onValueChange = { searchQuery = it },
+                onValueChange = {
+                    searchQuery = it
+                    customerPage = 0
+                },
                 placeholder = { Text(language.pick("کسٹمر کا نام یا فون نمبر تلاش کریں...", "Search customer name or phone...")) },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
@@ -214,13 +220,21 @@ fun KhataScreen(
                     .testTag("khata_search_input")
             )
 
-            if (filteredCustomers.isEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
+            PagedViewport(
+                items = filteredCustomers,
+                estimatedItemHeightDp = 76.dp,
+                currentPage = customerPage,
+                onPageChange = { customerPage = it },
+                language = language,
+                itemSpacingDp = 8.dp,
+                minItemsPerPage = 2,
+                maxItemsPerPage = 8,
+                testTagPrefix = "khata_customers",
+                accentColor = KhataRoyalIndigo,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                emptyContent = {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -241,104 +255,96 @@ fun KhataScreen(
                         )
                     }
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = 84.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) { cust ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { selectedCustomerId = cust.id },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
-                    items(filteredCustomers, key = { it.id }) { cust ->
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { selectedCustomerId = cust.id },
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Row(
+                            Box(
                                 modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .size(42.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(42.dp)
-                                            .clip(CircleShape)
-                                            .background(MaterialTheme.colorScheme.primaryContainer),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            text = cust.name.firstOrNull()?.uppercase() ?: "?",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                                        )
-                                    }
-                                    Column {
-                                        Text(
-                                            text = cust.name,
-                                            style = MaterialTheme.typography.titleMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        if (cust.phone.isNotBlank() || cust.address.isNotBlank()) {
-                                            Text(
-                                                text = listOf(cust.phone, cust.address)
-                                                    .filter { it.isNotBlank() }
-                                                    .joinToString(" • "),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
+                                Text(
+                                    text = cust.name.firstOrNull()?.uppercase() ?: "?",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                            Column {
+                                Text(
+                                    text = cust.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (cust.phone.isNotBlank() || cust.address.isNotBlank()) {
+                                    Text(
+                                        text = listOf(cust.phone, cust.address)
+                                            .filter { it.isNotBlank() }
+                                            .joinToString(" • "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
+                            }
+                        }
 
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (cust.balance > 0) {
+                                IconButton(
+                                    onClick = {
+                                        val msg = buildUdharReminderMessage(cust, language)
+                                        ReceiptPrintHelper.sendViaWhatsApp(context, cust.phone, msg)
+                                    },
+                                    modifier = Modifier.size(34.dp)
                                 ) {
-                                    if (cust.balance > 0) {
-                                        IconButton(
-                                            onClick = {
-                                                val msg = buildUdharReminderMessage(cust, language)
-                                                ReceiptPrintHelper.sendViaWhatsApp(context, cust.phone, msg)
-                                            },
-                                            modifier = Modifier.size(34.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.NotificationsActive,
-                                                contentDescription = language.pick("واٹس ایپ ادھار یاد دہانی", "WhatsApp Reminder"),
-                                                tint = WarningAmber,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = formatPkr(cust.balance, language),
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (cust.balance > 0) UdharCrimson else ProfitGreen
-                                        )
-                                        Text(
-                                            text = if (cust.balance > 0) {
-                                                language.pick("ادھار باقی", "Due")
-                                            } else {
-                                                language.pick("حساب صاف", "Clear")
-                                            },
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (cust.balance > 0) UdharCrimson else ProfitGreen
-                                        )
-                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.NotificationsActive,
+                                        contentDescription = language.pick("واٹس ایپ ادھار یاد دہانی", "WhatsApp Reminder"),
+                                        tint = WarningAmber,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = formatPkr(cust.balance, language),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (cust.balance > 0) UdharCrimson else ProfitGreen
+                                )
+                                Text(
+                                    text = if (cust.balance > 0) {
+                                        language.pick("ادھار باقی", "Due")
+                                    } else {
+                                        language.pick("حساب صاف", "Clear")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (cust.balance > 0) UdharCrimson else ProfitGreen
+                                )
                             }
                         }
                     }
@@ -352,7 +358,7 @@ fun KhataScreen(
             contentColor = Color.White,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(18.dp)
+                .padding(end = 18.dp, bottom = 62.dp)
                 .testTag("add_customer_fab")
         ) {
             Icon(Icons.Default.Add, contentDescription = language.pick("نیا کسٹمر", "Add Customer"))

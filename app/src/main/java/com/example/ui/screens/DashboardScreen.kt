@@ -20,8 +20,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -62,6 +60,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,6 +90,7 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.formatPkr
 import com.example.i18n.pick
 import com.example.ui.components.AsyncBannerImage
+import com.example.ui.components.PagedViewport
 import com.example.ui.components.ShopLogoBadge
 import com.example.ui.theme.BillingCobalt
 import com.example.ui.theme.EmeraldPrimary
@@ -560,6 +560,7 @@ private fun DashboardAnalyticsSubScreen(
     val weekAvg = remember(weekTotal, analytics.dailySalesLast7Days) {
         weekTotal / analytics.dailySalesLast7Days.size.coerceAtLeast(1)
     }
+    var recentPage by remember { mutableIntStateOf(0) }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
@@ -620,43 +621,67 @@ private fun DashboardAnalyticsSubScreen(
                 fontWeight = FontWeight.Bold
             )
 
-            if (recentOrders.isEmpty()) {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Text(language.pick("ابھی کوئی بل موجود نہیں", "No recent bills yet"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            PagedViewport(
+                items = recentOrders,
+                estimatedItemHeightDp = 72.dp,
+                currentPage = recentPage,
+                onPageChange = { recentPage = it },
+                language = language,
+                itemSpacingDp = 8.dp,
+                minItemsPerPage = 2,
+                maxItemsPerPage = 8,
+                testTagPrefix = "dashboard_recent",
+                accentColor = EmeraldPrimary,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                emptyContent = {
+                    Text(
+                        language.pick("ابھی کوئی بل موجود نہیں", "No recent bills yet"),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) { order ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenReceipt(order) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
-                    items(recentOrders.take(15), key = { it.id }) { order ->
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenReceipt(order) },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(order.customerName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${order.billNumber} • ${order.items.size} ${language.pick("اشیاء", "items")}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    Text(formatPkr(order.totalAmount, language), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = EmeraldPrimary)
-                                    IconButton(onClick = { onEditOrder(order) }) {
-                                        Icon(Icons.Default.Edit, contentDescription = language.pick("ایڈٹ", "Edit"), tint = SaffronSecondary, modifier = Modifier.size(18.dp))
-                                    }
-                                    IconButton(onClick = { onDeleteOrder(order) }) {
-                                        Icon(Icons.Default.DeleteOutline, contentDescription = language.pick("ڈیلیٹ", "Delete"), tint = UdharCrimson, modifier = Modifier.size(18.dp))
-                                    }
-                                }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                order.customerName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                "${order.billNumber} • ${order.items.size} ${language.pick("اشیاء", "items")}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                formatPkr(order.totalAmount, language),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = EmeraldPrimary
+                            )
+                            IconButton(onClick = { onEditOrder(order) }) {
+                                Icon(Icons.Default.Edit, contentDescription = language.pick("ایڈٹ", "Edit"), tint = SaffronSecondary, modifier = Modifier.size(18.dp))
+                            }
+                            IconButton(onClick = { onDeleteOrder(order) }) {
+                                Icon(Icons.Default.DeleteOutline, contentDescription = language.pick("ڈیلیٹ", "Delete"), tint = UdharCrimson, modifier = Modifier.size(18.dp))
                             }
                         }
                     }

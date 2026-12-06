@@ -26,8 +26,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -98,6 +96,7 @@ import com.example.i18n.pick
 import com.example.services.RaastEmvQrHelper
 import com.example.services.ReceiptFormatter
 import com.example.services.ReceiptPrintHelper
+import com.example.ui.components.PagedViewport
 import com.example.ui.theme.CharityForest
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldShimmer
@@ -162,6 +161,8 @@ fun RationFundScreen(
     var activeTab by remember { mutableIntStateOf(0) } // 0 = HBL QR & Pay, 1 = Verify, 2 = Fund Ledger
     var activeDialogType by remember { mutableStateOf<DonationEntryType?>(null) }
     var previewReceiptPath by remember { mutableStateOf<String?>(null) }
+    var pendingPage by remember { mutableIntStateOf(0) }
+    var ledgerPage by remember { mutableIntStateOf(0) }
 
     val pendingDonations = remember(donations) {
         donations.filter {
@@ -490,11 +491,19 @@ fun RationFundScreen(
                             }
                         }
                     } else {
-                        LazyColumn(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(pendingDonations, key = { "pending_${it.id}" }) { entry ->
+                        PagedViewport(
+                            items = pendingDonations,
+                            estimatedItemHeightDp = 152.dp,
+                            currentPage = pendingPage,
+                            onPageChange = { pendingPage = it },
+                            language = language,
+                            itemSpacingDp = 8.dp,
+                            minItemsPerPage = 1,
+                            maxItemsPerPage = 5,
+                            testTagPrefix = "fund_pending",
+                            accentColor = CharityForest,
+                            modifier = Modifier.weight(1f).fillMaxWidth()
+                        ) { entry ->
                                 PendingDonationVerificationCard(
                                     language = language,
                                     entry = entry,
@@ -502,7 +511,6 @@ fun RationFundScreen(
                                     onApprove = { onUpdateDonationStatus(entry.id, DonationStatus.VERIFIED) },
                                     onReject = { onUpdateDonationStatus(entry.id, DonationStatus.REJECTED) }
                                 )
-                            }
                         }
                     }
                 }
@@ -531,11 +539,19 @@ fun RationFundScreen(
                             }
                         }
                     } else {
-                        LazyColumn(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(verifiedAndLedgerEntries, key = { it.id }) { entry ->
+                        PagedViewport(
+                            items = verifiedAndLedgerEntries,
+                            estimatedItemHeightDp = 92.dp,
+                            currentPage = ledgerPage,
+                            onPageChange = { ledgerPage = it },
+                            language = language,
+                            itemSpacingDp = 8.dp,
+                            minItemsPerPage = 2,
+                            maxItemsPerPage = 7,
+                            testTagPrefix = "fund_ledger",
+                            accentColor = CharityForest,
+                            modifier = Modifier.weight(1f).fillMaxWidth()
+                        ) { entry ->
                                 val isDonation = entry.entryTypeEnum() == DonationEntryType.DONATION_IN
                                 val isRejected = isDonation && entry.statusEnum() == DonationStatus.REJECTED
                                 Card(
@@ -610,7 +626,6 @@ fun RationFundScreen(
                                         }
                                     }
                                 }
-                            }
                         }
                     }
                 }

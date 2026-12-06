@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -84,6 +82,7 @@ import com.example.i18n.label
 import com.example.i18n.pick
 import com.example.i18n.unitLabel
 import com.example.services.ReceiptFormatter
+import com.example.ui.components.PagedViewport
 import com.example.ui.components.QuickThresholdEditDialog
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.GoldShimmer
@@ -136,6 +135,9 @@ fun StockScreen(
     var showAddProductDialog by remember { mutableStateOf(false) }
     var movementProduct by remember { mutableStateOf<Product?>(null) }
     var deletingProduct by remember { mutableStateOf<Product?>(null) }
+    var catalogPage by remember { mutableIntStateOf(0) }
+    var movementPage by remember { mutableIntStateOf(0) }
+    var profitPage by remember { mutableIntStateOf(0) }
 
     fun hasDataOrUsage(p: Product): Boolean =
         p.stockQty > 0.0 || p.sellingPrice > 0.0 || p.costPrice > 0.0 || p.id in usedProductIds
@@ -224,7 +226,10 @@ fun StockScreen(
                     ) {
                         OutlinedTextField(
                             value = searchQuery,
-                            onValueChange = { searchQuery = it },
+                            onValueChange = {
+                                searchQuery = it
+                                catalogPage = 0
+                            },
                             placeholder = {
                                 Text(
                                     language.pick(
@@ -266,7 +271,10 @@ fun StockScreen(
                     ) {
                         FilterChip(
                             selected = !showOnlyLowStock,
-                            onClick = { showOnlyLowStock = false },
+                            onClick = {
+                                showOnlyLowStock = false
+                                catalogPage = 0
+                            },
                             label = {
                                 Text(language.pick("تمام (${uniqueProducts.size})", "All (${uniqueProducts.size})"))
                             },
@@ -274,7 +282,10 @@ fun StockScreen(
                         )
                         FilterChip(
                             selected = showOnlyLowStock,
-                            onClick = { showOnlyLowStock = !showOnlyLowStock },
+                            onClick = {
+                                showOnlyLowStock = !showOnlyLowStock
+                                catalogPage = 0
+                            },
                             leadingIcon = if (lowStockProducts.isNotEmpty()) {
                                 {
                                     Icon(
@@ -363,168 +374,166 @@ fun StockScreen(
                         }
                     }
 
-                    when {
-                        isLoading && uniqueProducts.isEmpty() -> {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .testTag("stock_loading_state"),
-                                contentAlignment = Alignment.Center
+                    if (isLoading && uniqueProducts.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .testTag("stock_loading_state"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(24.dp)
+                            ) {
+                                CircularProgressIndicator(color = StockTerracotta)
+                                Text(
+                                    text = language.pick(
+                                        "اسٹاک آئٹمز لوڈ ہو رہے ہیں...",
+                                        "Loading Stock Items..."
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    } else if (!errorMessage.isNullOrBlank() && uniqueProducts.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(20.dp)
+                                .testTag("stock_error_state"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Card(
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                             ) {
                                 Column(
+                                    modifier = Modifier.padding(20.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.padding(24.dp)
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    CircularProgressIndicator(color = StockTerracotta)
+                                    Icon(
+                                        imageVector = Icons.Default.WarningAmber,
+                                        contentDescription = null,
+                                        tint = UdharCrimson,
+                                        modifier = Modifier.size(36.dp)
+                                    )
                                     Text(
                                         text = language.pick(
-                                            "اسٹاک آئٹمز لوڈ ہو رہے ہیں...",
-                                            "Loading Stock Items..."
+                                            "اسٹاک لوڈ کرنے میں مسئلہ آیا",
+                                            "Could not load Stock items"
                                         ),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = errorMessage,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    Button(
+                                        onClick = onReloadCatalog,
+                                        modifier = Modifier.testTag("stock_reload_catalog_button")
+                                    ) {
+                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.size(6.dp))
+                                        Text(language.pick("دوبارہ لوڈ کریں", "Reload Stock"))
+                                    }
                                 }
                             }
                         }
-
-                        !errorMessage.isNullOrBlank() && uniqueProducts.isEmpty() -> {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .padding(20.dp)
-                                    .testTag("stock_error_state"),
-                                contentAlignment = Alignment.Center
+                    } else if (filteredProducts.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(20.dp)
+                                .testTag("stock_empty_state"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Card(
+                                shape = RoundedCornerShape(18.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                             ) {
-                                Card(
-                                    shape = RoundedCornerShape(18.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                Column(
+                                    modifier = Modifier.padding(20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Column(
-                                        modifier = Modifier.padding(20.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.WarningAmber,
-                                            contentDescription = null,
-                                            tint = UdharCrimson,
-                                            modifier = Modifier.size(36.dp)
-                                        )
+                                    if (uniqueProducts.isEmpty()) {
                                         Text(
                                             text = language.pick(
-                                                "اسٹاک لوڈ کرنے میں مسئلہ آیا",
-                                                "Could not load Stock items"
+                                                "اسٹاک لسٹ اس وقت خالی ہے",
+                                                "Your Stock list is currently empty"
                                             ),
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold
                                         )
                                         Text(
-                                            text = errorMessage,
+                                            text = language.pick(
+                                                "نیچے بٹن دبا کر کریانہ اشیاء کی مکمل لسٹ لوڈ کریں یا نیا آئٹم شامل کریں۔",
+                                                "Tap below to load the default Kiryana catalog or add your own item."
+                                            ),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Button(
                                             onClick = onReloadCatalog,
-                                            modifier = Modifier.testTag("stock_reload_catalog_button")
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("stock_reload_catalog_button")
                                         ) {
                                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.size(6.dp))
-                                            Text(language.pick("دوبارہ لوڈ کریں", "Reload Stock"))
+                                            Text(language.pick("کریانہ لسٹ لوڈ کریں", "Load Kiryana Catalog"))
+                                        }
+                                        OutlinedButton(
+                                            onClick = { showAddProductDialog = true },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.size(6.dp))
+                                            Text(language.pick("نیا آئٹم شامل کریں", "Add New Item"))
+                                        }
+                                    } else {
+                                        Text(
+                                            text = language.pick(
+                                                "تلاش یا فلٹر سے کوئی آئٹم نہیں ملا",
+                                                "No items match your current search or filter"
+                                            ),
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        FilledTonalButton(
+                                            onClick = {
+                                                searchQuery = ""
+                                                showOnlyLowStock = false
+                                                catalogPage = 0
+                                            },
+                                            modifier = Modifier.testTag("stock_clear_filter_button")
+                                        ) {
+                                            Text(language.pick("تلاش اور فلٹر صاف کریں", "Clear Search & Filters"))
                                         }
                                     }
                                 }
                             }
                         }
-
-                        filteredProducts.isEmpty() -> {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .padding(20.dp)
-                                    .testTag("stock_empty_state"),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Card(
-                                    shape = RoundedCornerShape(18.dp),
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(20.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        if (uniqueProducts.isEmpty()) {
-                                            Text(
-                                                text = language.pick(
-                                                    "اسٹاک لسٹ اس وقت خالی ہے",
-                                                    "Your Stock list is currently empty"
-                                                ),
-                                                style = MaterialTheme.typography.titleMedium,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Text(
-                                                text = language.pick(
-                                                    "نیچے بٹن دبا کر کریانہ اشیاء کی مکمل لسٹ لوڈ کریں یا نیا آئٹم شامل کریں۔",
-                                                    "Tap below to load the default Kiryana catalog or add your own item."
-                                                ),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                            Button(
-                                                onClick = onReloadCatalog,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .testTag("stock_reload_catalog_button")
-                                            ) {
-                                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.size(6.dp))
-                                                Text(language.pick("کریانہ لسٹ لوڈ کریں", "Load Kiryana Catalog"))
-                                            }
-                                            OutlinedButton(
-                                                onClick = { showAddProductDialog = true },
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.size(6.dp))
-                                                Text(language.pick("نیا آئٹم شامل کریں", "Add New Item"))
-                                            }
-                                        } else {
-                                            Text(
-                                                text = language.pick(
-                                                    "تلاش یا فلٹر سے کوئی آئٹم نہیں ملا",
-                                                    "No items match your current search or filter"
-                                                ),
-                                                style = MaterialTheme.typography.titleSmall,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            FilledTonalButton(
-                                                onClick = {
-                                                    searchQuery = ""
-                                                    showOnlyLowStock = false
-                                                },
-                                                modifier = Modifier.testTag("stock_clear_filter_button")
-                                            ) {
-                                                Text(language.pick("تلاش اور فلٹر صاف کریں", "Clear Search & Filters"))
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        else -> {
-                            LazyColumn(
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 88.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                items(filteredProducts, key = { it.id }) { prod ->
+                    } else {
+                        val listScrollState = rememberScrollState()
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .verticalScroll(listScrollState)
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                        filteredProducts.forEach { prod ->
                             val isLow = prod.isLowStock()
                             val isOut = prod.isOutOfStock()
                             Card(
@@ -564,7 +573,6 @@ fun StockScreen(
                                             modifier = Modifier.weight(1f),
                                             verticalArrangement = Arrangement.spacedBy(2.dp)
                                         ) {
-                                            // Always display prominent Urdu name as primary title
                                             Text(
                                                 text = prod.nameUrdu.ifBlank { prod.nameEnglish },
                                                 style = MaterialTheme.typography.titleMedium,
@@ -601,7 +609,6 @@ fun StockScreen(
                                                     )
                                                 }
                                             }
-                                            // Clear Auto Price vs Manual Price Badge
                                             Surface(
                                                 color = if (prod.autoPriceEnabled) {
                                                     MaterialTheme.colorScheme.primaryContainer
@@ -682,7 +689,6 @@ fun StockScreen(
                                                     }
                                                 }
                                             }
-                                            // Tappable Minimum Stock Threshold chip per product
                                             Surface(
                                                 color = if (isLow) {
                                                     WarningAmber.copy(alpha = 0.14f)
@@ -785,8 +791,7 @@ fun StockScreen(
                         }
                     }
                 }
-                }
-                }
+            }
 
                 1 -> {
                     // Stock In / Stock Out Audit Log
@@ -804,12 +809,23 @@ fun StockScreen(
                         }
                     } else {
                         val uniqueMovements = remember(movements) { movements.distinctBy { it.id } }
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(uniqueMovements, key = { it.id }) { mov ->
+                        PagedViewport(
+                            items = uniqueMovements,
+                            estimatedItemHeightDp = 96.dp,
+                            currentPage = movementPage,
+                            onPageChange = { movementPage = it },
+                            language = language,
+                            horizontalPaddingDp = 16.dp,
+                            itemSpacingDp = 8.dp,
+                            minItemsPerPage = 2,
+                            maxItemsPerPage = 8,
+                            testTagPrefix = "stock_movements",
+                            accentColor = StockTerracotta,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .padding(vertical = 4.dp)
+                        ) { mov ->
                                 val isIn = mov.movementTypeEnum() == StockMovementType.STOCK_IN
                                 val isSale = mov.movementTypeEnum() == StockMovementType.SALE
                                 Card(
@@ -881,7 +897,6 @@ fun StockScreen(
                                     }
                                 }
                             }
-                        }
                     }
                 }
 
@@ -953,11 +968,24 @@ fun StockScreen(
                             fontWeight = FontWeight.Bold
                         )
 
-                        LazyColumn(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(uniqueProducts.sortedByDescending { it.profitPerUnit() }.take(15), key = { it.id }) { prod ->
+                        val profitSortedProducts = remember(uniqueProducts) {
+                            uniqueProducts.sortedByDescending { it.profitPerUnit() }
+                        }
+                        PagedViewport(
+                            items = profitSortedProducts,
+                            estimatedItemHeightDp = 72.dp,
+                            currentPage = profitPage,
+                            onPageChange = { profitPage = it },
+                            language = language,
+                            itemSpacingDp = 8.dp,
+                            minItemsPerPage = 2,
+                            maxItemsPerPage = 8,
+                            testTagPrefix = "stock_profit",
+                            accentColor = ProfitGreen,
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                        ) { prod ->
                                 Card(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(14.dp),
@@ -1003,7 +1031,6 @@ fun StockScreen(
                     }
                 }
             }
-        }
 
         if (activeTab == 0) {
             FloatingActionButton(
@@ -1012,7 +1039,7 @@ fun StockScreen(
                 contentColor = Color.White,
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(18.dp)
+                    .padding(end = 16.dp, bottom = 62.dp)
                     .testTag("add_product_fab")
             ) {
                 Icon(Icons.Default.Add, contentDescription = language.pick("نیا آئٹم شامل کریں", "Add Item"))
