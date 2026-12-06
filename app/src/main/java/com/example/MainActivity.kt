@@ -80,6 +80,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import com.example.auth.AuthScreen
 import com.example.auth.FingerprintAppLockScreen
 import com.example.auth.ForceUpdateGateDialog
@@ -129,7 +130,9 @@ import com.example.ui.theme.GoldShimmer
 import com.example.ui.theme.KiryanaTheme
 import com.example.ui.theme.ProfitGreen
 import com.example.viewmodel.ShopViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Calendar
 
 enum class ShopDestination(
@@ -197,9 +200,7 @@ class MainActivity : FragmentActivity() {
         }
         shopViewModel = ViewModelProvider(this, factory)[ShopViewModel::class.java]
 
-        NfcRationCardReader.extractCardFromIntent(this, intent)?.let { card ->
-            shopViewModel.onNfcCardScanned(card)
-        }
+        handleNfcIntentAsync(intent)
 
         setContent {
             KiryanaShopApp(
@@ -212,9 +213,7 @@ class MainActivity : FragmentActivity() {
     override fun onResume() {
         super.onResume()
         NfcRationCardReader.enableNfcReading(this) { card ->
-            runOnUiThread {
-                shopViewModel.onNfcCardScanned(card)
-            }
+            shopViewModel.onNfcCardScanned(card)
         }
     }
 
@@ -226,8 +225,19 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        NfcRationCardReader.extractCardFromIntent(this, intent)?.let { card ->
-            shopViewModel.onNfcCardScanned(card)
+        handleNfcIntentAsync(intent)
+    }
+
+    private fun handleNfcIntentAsync(intent: Intent?) {
+        if (intent == null) return
+        val appContext = applicationContext
+        lifecycleScope.launch {
+            val card = withContext(Dispatchers.IO) {
+                NfcRationCardReader.extractCardFromIntent(appContext, intent)
+            }
+            if (card != null) {
+                shopViewModel.onNfcCardScanned(card)
+            }
         }
     }
 }

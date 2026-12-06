@@ -97,37 +97,20 @@ object NfcRationCardReader {
         }
         if (!enabled) return
 
-        try {
-            val intent = Intent(activity, activity::class.java).apply {
-                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            }
-            val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            } else {
-                PendingIntent.FLAG_UPDATE_CURRENT
-            }
-            val pendingIntent = PendingIntent.getActivity(activity, 0, intent, piFlags)
-            val filters = arrayOf(
-                IntentFilter(NfcAdapter.ACTION_NDEF_DISCOVERED),
-                IntentFilter(NfcAdapter.ACTION_TECH_DISCOVERED),
-                IntentFilter(NfcAdapter.ACTION_TAG_DISCOVERED)
-            )
-            adapter.enableForegroundDispatch(activity, pendingIntent, filters, SUPPORTED_TECH_LISTS)
-        } catch (_: Throwable) {
-        }
-
+        // Use ReaderMode as the primary exclusive NFC foreground mechanism (API 19+):
+        // Avoid calling enableForegroundDispatch at the same time, which conflicts on MIUI/Samsung HALs
+        // and lets external Wallet/Banking apps intercept contactless EMV smart cards.
         val readerFlags = NfcAdapter.FLAG_READER_NFC_A or
             NfcAdapter.FLAG_READER_NFC_B or
             NfcAdapter.FLAG_READER_NFC_F or
             NfcAdapter.FLAG_READER_NFC_V or
-            NfcAdapter.FLAG_READER_NFC_BARCODE or
             NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS
 
         val extras = Bundle().apply {
             putInt(NfcAdapter.EXTRA_READER_PRESENCE_CHECK_DELAY, 250)
         }
 
-        try {
+        val readerEnabled = try {
             adapter.enableReaderMode(
                 activity,
                 { tag ->
@@ -142,7 +125,30 @@ object NfcRationCardReader {
                 readerFlags,
                 extras
             )
+            true
         } catch (_: Throwable) {
+            false
+        }
+
+        if (!readerEnabled) {
+            try {
+                val intent = Intent(activity, activity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                }
+                val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                } else {
+                    PendingIntent.FLAG_UPDATE_CURRENT
+                }
+                val pendingIntent = PendingIntent.getActivity(activity, 0, intent, piFlags)
+                val filters = arrayOf(
+                    IntentFilter(NfcAdapter.ACTION_NDEF_DISCOVERED),
+                    IntentFilter(NfcAdapter.ACTION_TECH_DISCOVERED),
+                    IntentFilter(NfcAdapter.ACTION_TAG_DISCOVERED)
+                )
+                adapter.enableForegroundDispatch(activity, pendingIntent, filters, SUPPORTED_TECH_LISTS)
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -297,7 +303,7 @@ object NfcRationCardReader {
     private fun readEmvCardDetails(tag: Tag): EmvCardDetails {
         val isoDep = IsoDep.get(tag) ?: return EmvCardDetails()
         return try {
-            isoDep.timeout = 1800
+            isoDep.timeout = 1200
             isoDep.connect()
 
             val candidateAids = mutableListOf<ByteArray>()
@@ -323,9 +329,11 @@ object NfcRationCardReader {
 
             // 3. Select each AID and read AFL + SFI records for Tag 5A/57 (PAN) and Tag 5F20/9F0B (Cardholder Name)
             for (aid in candidateAids) {
+                if (!isoDep.isConnected) break
                 val selectCmd = byteArrayOf(0x00, 0xA4.toByte(), 0x04, 0x00, aid.size.toByte()) +
                     aid + byteArrayOf(0x00)
                 val selectResp = transceiveSafe(isoDep, selectCmd)
+                if (!isoDep.isConnected) break
                 if (!isSuccessSw(selectResp)) continue
 
                 if (foundPan.isBlank()) foundPan = findPanInResponse(selectResp).orEmpty()
@@ -335,8 +343,10 @@ object NfcRationCardReader {
                 // Build GPO command (honoring PDOL Tag 9F38 if requested, with empty PDOL fallback)
                 val gpoCmd = buildGpoCommand(selectResp)
                 var gpoResp = transceiveSafe(isoDep, gpoCmd)
+                if (!isoDep.isConnected) break
                 if (!isSuccessSw(gpoResp) && !gpoCmd.contentEquals(hexToBytes("80A8000002830000"))) {
                     gpoResp = transceiveSafe(isoDep, hexToBytes("80A8000002830000"))
+                    if (!isoDep.isConnected) break
                 }
 
                 val aflTargets = mutableListOf<Pair<Int, Int>>()
@@ -348,24 +358,27 @@ object NfcRationCardReader {
 
                 // Read AFL records first (exact SFI & record numbers reported by the card)
                 for ((sfi, rec) in aflTargets) {
-                    if (foundPan.isNotBlank() && foundName.isNotBlank()) break
+                    if (!isoDep.isConnected || (foundPan.isNotBlank() && foundName.isNotBlank())) break
                     val p2 = ((sfi shl 3) or 0x04).toByte()
                     val readCmd = byteArrayOf(0x00, 0xB2.toByte(), rec.toByte(), p2, 0x00)
                     val recResp = transceiveSafe(isoDep, readCmd)
+                    if (!isoDep.isConnected) break
                     if (isSuccessSw(recResp)) {
                         if (foundPan.isBlank()) foundPan = findPanInResponse(recResp).orEmpty()
                         if (foundName.isBlank()) foundName = findCardholderNameInResponse(recResp).orEmpty()
                     }
                 }
 
-                // Fallback: Read standard EMV records (SFI 1..5, Records 1..6) if still missing PAN or Name
-                if (foundPan.isBlank() || foundName.isBlank()) {
-                    outer@ for (sfi in 1..5) {
+                // Fallback: Only probe common SFI 1..3 records if PAN is still missing or card returned no AFL
+                if (isoDep.isConnected && (foundPan.isBlank() || (aflTargets.isEmpty() && foundName.isBlank()))) {
+                    outer@ for (sfi in 1..3) {
                         val p2 = ((sfi shl 3) or 0x04).toByte()
-                        for (rec in 1..6) {
+                        for (rec in 1..4) {
+                            if (!isoDep.isConnected) break@outer
                             if (aflTargets.any { it.first == sfi && it.second == rec }) continue
                             val readCmd = byteArrayOf(0x00, 0xB2.toByte(), rec.toByte(), p2, 0x00)
                             val recResp = transceiveSafe(isoDep, readCmd)
+                            if (!isoDep.isConnected) break@outer
                             if (isSuccessSw(recResp)) {
                                 if (foundPan.isBlank()) foundPan = findPanInResponse(recResp).orEmpty()
                                 if (foundName.isBlank()) foundName = findCardholderNameInResponse(recResp).orEmpty()
@@ -375,16 +388,13 @@ object NfcRationCardReader {
                     }
                 }
 
-                if (foundPan.isNotBlank() && foundName.isNotBlank()) break
+                if (foundPan.isNotBlank()) break
             }
 
-            isoDep.close()
+            runCatching { isoDep.close() }
             EmvCardDetails(pan = foundPan, cardholderName = foundName)
         } catch (_: Exception) {
-            try {
-                isoDep.close()
-            } catch (_: Exception) {
-            }
+            runCatching { isoDep.close() }
             EmvCardDetails()
         }
     }
