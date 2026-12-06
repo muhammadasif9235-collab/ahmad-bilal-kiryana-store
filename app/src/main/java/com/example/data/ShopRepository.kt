@@ -93,6 +93,19 @@ class ShopRepository(
 
     // --- AUTO-SEED INITIAL CATALOGS ON FIRST LAUNCH ---
 
+    suspend fun countProductsOnce(): Int = try {
+        dao.countProducts()
+    } catch (_: Exception) {
+        0
+    }
+
+    suspend fun reloadDefaultKiryanaCatalog(): Result<Int> {
+        return seedGujratCatalogIfEmpty(seedMissingDefaults = true).also {
+            seedMaryamRationItemsIfEmpty(seedDefaultItemsIfNeeded = true)
+            deduplicateUnifiedCatalogWithReport()
+        }
+    }
+
     suspend fun seedGujratCatalogIfEmpty(seedMissingDefaults: Boolean = true): Result<Int> {
         return try {
             val now = System.currentTimeMillis()
@@ -125,12 +138,17 @@ class ShopRepository(
                 return Result.success(0)
             }
 
+            val existingNameKeys = buildSet(existing.size * 4) {
+                for (prod in existing) {
+                    addAll(CatalogNameMatcher.signatureKeysForName(prod.nameUrdu))
+                    addAll(CatalogNameMatcher.signatureKeysForName(prod.nameEnglish))
+                }
+            }
+
             val missingSeeds = GujratCatalogData.initialProducts.filter { seed ->
                 seed.docId !in existingIds &&
-                    existing.none { prod ->
-                        CatalogNameMatcher.namesRepresentSameItem(prod.nameUrdu, seed.nameUrdu) ||
-                            CatalogNameMatcher.namesRepresentSameItem(prod.nameEnglish, seed.nameEnglish)
-                    }
+                    CatalogNameMatcher.signatureKeysForName(seed.nameUrdu).none { it in existingNameKeys } &&
+                    CatalogNameMatcher.signatureKeysForName(seed.nameEnglish).none { it in existingNameKeys }
             }
             if (missingSeeds.isNotEmpty()) {
                 val entities = missingSeeds.map { seed ->
@@ -373,38 +391,13 @@ class ShopRepository(
                             (if (p.costPrice > 0.0) 2 else 0) +
                             (if (p.barcode.isNotBlank()) 1 else 0)
 
-                    // Build connected duplicate components using BFS so transitive matches merge into 1 row
-                    val visited = BooleanArray(allProducts.size)
-                    val clusters = mutableListOf<List<ProductEntity>>()
-                    for (i in allProducts.indices) {
-                        if (visited[i]) continue
-                        visited[i] = true
-                        val queue = ArrayDeque<Int>()
-                        queue.add(i)
-                        val group = mutableListOf<ProductEntity>()
-                        while (queue.isNotEmpty()) {
-                            val idx = queue.removeFirst()
-                            val current = allProducts[idx]
-                            group.add(current)
-                            for (j in allProducts.indices) {
-                                if (visited[j]) continue
-                                val other = allProducts[j]
-                                if (CatalogNameMatcher.productsRepresentSameItem(
-                                        firstId = current.id,
-                                        firstUrdu = current.nameUrdu,
-                                        firstEnglish = current.nameEnglish,
-                                        secondId = other.id,
-                                        secondUrdu = other.nameUrdu,
-                                        secondEnglish = other.nameEnglish
-                                    )
-                                ) {
-                                    visited[j] = true
-                                    queue.add(j)
-                                }
-                            }
-                        }
-                        clusters.add(group)
-                    }
+                    // Group connected duplicate components in O(N) time
+                    val clusters = CatalogNameMatcher.findDuplicateClusters(
+                        items = allProducts,
+                        idSelector = { it.id },
+                        urduSelector = { it.nameUrdu },
+                        englishSelector = { it.nameEnglish }
+                    )
 
                     for (group in clusters) {
                         if (group.size <= 1) continue

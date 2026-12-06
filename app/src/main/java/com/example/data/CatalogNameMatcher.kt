@@ -27,6 +27,12 @@ data class CatalogMergeReport(
     val idRemap: Map<String, String> = emptyMap()
 )
 
+data class StockDuplicateSummary(
+    val emptyDuplicateIds: Set<String> = emptySet(),
+    val duplicatePartnersMap: Map<String, List<Product>> = emptyMap(),
+    val mergeableDuplicateCount: Int = 0
+)
+
 /**
  * Canonicalizes Kiryana & POS product names so word-order permutations
  * (e.g. "چاول ادواڑ" vs "ادواڑ چاول", "لوکل آئل" vs "آئل لوکل"),
@@ -44,6 +50,7 @@ object CatalogNameMatcher {
     private val UNITARY_ONE_UNIT_REGEX = Regex(
         "(?<!\\d|\\.)1\\s*(?:کلو|لیٹر|عدد|پیک|kg|kilo|ltr|liter|litre|l|pc|pcs|piece|pack)(?![a-zA-Z0-9\\u0600-\\u06FF])"
     )
+    private val NUMERIC_TOKEN_REGEX = Regex("\\d+(?:\\.\\d+)?")
     private val DIGIT_TO_LETTER_REGEX = Regex("(\\d)([a-zA-Z\\u0600-\\u06FF])")
     private val LETTER_TO_DIGIT_REGEX = Regex("([a-zA-Z\\u0600-\\u06FF])(\\d)")
     private val DIACRITICS_REGEX = Regex("[\u064B-\u065F\u0670\u06D6-\u06ED\u0640\u200D\u200E\u200F\u061C]")
@@ -120,10 +127,50 @@ object CatalogNameMatcher {
      * so items of different sizes never falsely collide (e.g. "10kg Atta" vs "20kg Atta", "1.5L" vs "1L").
      */
     private fun numericTokens(input: String): Set<String> =
-        Regex("\\d+(?:\\.\\d+)?")
+        NUMERIC_TOKEN_REGEX
             .findAll(stripUnitaryPackSuffix(input))
             .map { it.value }
             .toSet()
+
+    /**
+     * Computes hashable keys for O(N) duplicate indexing. Two non-blank names match under
+     * [namesRepresentSameItem] if and only if they share at least one emitted key.
+     */
+    fun signatureKeysForName(input: String): List<String> {
+        val norm = normalizeRawText(input)
+        if (norm.isBlank()) return emptyList()
+        val stripped = stripUnitaryPackSuffix(norm)
+        val numsKey = NUMERIC_TOKEN_REGEX
+            .findAll(stripped)
+            .map { it.value }
+            .toSortedSet()
+            .joinToString(",")
+        val tokens = canonicalTokensFromNormalized(stripped)
+        if (tokens.isEmpty()) return listOf("RAW:$norm")
+        val sig = tokens.joinToString("|")
+        val joined = tokens.joinToString("")
+        return if (joined != sig) {
+            listOf("S:$numsKey:$sig", "J:$numsKey:$joined")
+        } else {
+            listOf("S:$numsKey:$sig")
+        }
+    }
+
+    private fun canonicalTokensFromNormalized(stripped: String): List<String> {
+        if (stripped.isBlank()) return emptyList()
+        val rawTokens = stripped.split(' ').filter { it.isNotBlank() }
+        if (rawTokens.isEmpty()) return emptyList()
+        val tokenSet = rawTokens.toSet()
+        val hasGhee = "گھی" in tokenSet || "ghee" in tokenSet
+        val hasOil = "ایل" in tokenSet || "تیل" in tokenSet || "oil" in tokenSet
+        val filtered = rawTokens.filter { token ->
+            if (token in URDU_ENGLISH_STOP_TOKENS) return@filter false
+            if (hasGhee && (token == "بناسپتی" || token == "banaspati")) return@filter false
+            if (hasOil && (token == "کوکنگ" || token == "cooking")) return@filter false
+            true
+        }
+        return (if (filtered.isNotEmpty()) filtered else rawTokens).sorted()
+    }
 
     fun namesRepresentSameItem(first: String, second: String): Boolean {
         val normA = normalizeRawText(first)
@@ -165,6 +212,98 @@ object CatalogNameMatcher {
             namesRepresentSameItem(firstEnglish, secondEnglish) ||
             namesRepresentSameItem(firstUrdu, secondEnglish) ||
             namesRepresentSameItem(firstEnglish, secondUrdu)
+    }
+
+    /**
+     * Groups matching catalog items into connected duplicate clusters in O(N) time
+     * using union-find over precomputed canonical name & alias keys.
+     */
+    fun <T> findDuplicateClusters(
+        items: List<T>,
+        idSelector: (T) -> String,
+        urduSelector: (T) -> String,
+        englishSelector: (T) -> String
+    ): List<List<T>> {
+        if (items.size <= 1) return items.map { listOf(it) }
+
+        val parent = IntArray(items.size) { it }
+        fun find(x: Int): Int {
+            var cur = x
+            while (parent[cur] != cur) {
+                parent[cur] = parent[parent[cur]]
+                cur = parent[cur]
+            }
+            return cur
+        }
+        fun union(a: Int, b: Int) {
+            val ra = find(a)
+            val rb = find(b)
+            if (ra != rb) parent[rb] = ra
+        }
+
+        val firstByKey = HashMap<String, Int>(items.size * 4)
+        for (i in items.indices) {
+            val item = items[i]
+            val id = idSelector(item)
+            if (id.isNotBlank()) {
+                val canonicalAliasId = ShopRepository.RATION_TO_PRODUCT_ID_ALIAS[id] ?: id
+                val idKey = "ID:$canonicalAliasId"
+                val prev = firstByKey[idKey]
+                if (prev != null) union(prev, i) else firstByKey[idKey] = i
+            }
+            for (k in signatureKeysForName(urduSelector(item))) {
+                val prev = firstByKey[k]
+                if (prev != null) union(prev, i) else firstByKey[k] = i
+            }
+            for (k in signatureKeysForName(englishSelector(item))) {
+                val prev = firstByKey[k]
+                if (prev != null) union(prev, i) else firstByKey[k] = i
+            }
+        }
+
+        val grouped = LinkedHashMap<Int, MutableList<T>>(items.size)
+        for (i in items.indices) {
+            grouped.getOrPut(find(i)) { mutableListOf() }.add(items[i])
+        }
+        return grouped.values.toList()
+    }
+
+    fun computeStockDuplicateSummary(
+        products: List<Product>,
+        usedProductIds: Set<String>
+    ): StockDuplicateSummary {
+        if (products.size <= 1) return StockDuplicateSummary()
+        fun hasDataOrUsage(p: Product): Boolean =
+            p.stockQty > 0.0 || p.sellingPrice > 0.0 || p.costPrice > 0.0 || p.id in usedProductIds
+
+        val clusters = findDuplicateClusters(
+            items = products,
+            idSelector = { it.id },
+            urduSelector = { it.nameUrdu },
+            englishSelector = { it.nameEnglish }
+        )
+
+        val partners = HashMap<String, List<Product>>()
+        val emptyDups = HashSet<String>()
+        var extraDupCount = 0
+
+        for (group in clusters) {
+            if (group.size <= 1) continue
+            extraDupCount += (group.size - 1)
+            val hasAnyActive = group.any { hasDataOrUsage(it) }
+            val minEmptyId = group.asSequence().filter { !hasDataOrUsage(it) }.minOfOrNull { it.id }
+            for (p in group) {
+                partners[p.id] = group.filter { it.id != p.id }
+                if (!hasDataOrUsage(p) && (hasAnyActive || (minEmptyId != null && p.id != minEmptyId))) {
+                    emptyDups.add(p.id)
+                }
+            }
+        }
+        return StockDuplicateSummary(
+            emptyDuplicateIds = emptyDups,
+            duplicatePartnersMap = partners,
+            mergeableDuplicateCount = extraDupCount
+        )
     }
 
     fun findDuplicateProduct(

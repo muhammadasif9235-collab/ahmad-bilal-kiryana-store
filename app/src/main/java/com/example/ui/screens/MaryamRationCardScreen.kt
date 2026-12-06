@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.app.DatePickerDialog
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.foundation.BorderStroke
@@ -21,7 +22,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,7 +35,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Contactless
 import androidx.compose.material.icons.filled.CreditCard
@@ -95,7 +102,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.CatalogNameMatcher
 import com.example.data.Customer
+import com.example.data.DailyCardBucket
 import com.example.data.MaryamRationCatalogData
+import com.example.data.MonthlyCardBucket
+import com.example.data.PosGraphAnalytics
 import com.example.data.Product
 import com.example.data.RationBillDraft
 import com.example.data.RationCardBill
@@ -139,13 +149,6 @@ enum class RationCardTab {
     ITEMS,
     HISTORY
 }
-
-data class MonthlyCardBucket(
-    val monthKey: String,
-    val shortLabel: String,
-    val fullLabel: String,
-    val logs: List<RationCardBill>
-)
 
 private val QUICK_SERVICE_FEE_PRESETS = listOf(0L, 50L, 100L, 150L, 200L)
 
@@ -232,9 +235,14 @@ fun MaryamRationCardScreen(
         RationCardTab.entries.firstOrNull { it.name == draft.activeTabName } ?: RationCardTab.BILL
     }
 
+    val currentDateKey = remember { PosGraphAnalytics.formatDateKey(System.currentTimeMillis()) }
+
     var graphStep by remember { mutableIntStateOf(0) } // 0 = Graph & Summary, 1 = Quick Log NFC
+    var graphPeriodMode by remember { mutableIntStateOf(0) } // 0 = Monthly, 1 = Daily (Date-Wise)
     var govtFeePercentStr by remember { mutableStateOf("2.32") }
+    var showEditFeePercentDialog by remember { mutableStateOf(false) }
     var selectedGraphMonthKey by remember { mutableStateOf(currentMonthKey) }
+    var selectedGraphDateKey by remember { mutableStateOf(currentDateKey) }
 
     var catalogSearchQuery by remember { mutableStateOf("") }
     var historySearch by remember { mutableStateOf("") }
@@ -318,21 +326,12 @@ fun MaryamRationCardScreen(
         }
     }
 
-    val monthlyBuckets = remember(rationBills, language) {
-        val keyFmt = SimpleDateFormat("yyyy-MM", Locale.US)
-        val shortFmt = SimpleDateFormat("MMM", Locale.US)
-        val fullFmt = SimpleDateFormat("MMMM yyyy", Locale.US)
-        val byMonth = rationBills.groupBy { it.monthKey }
-        (11 downTo 0).map { offset ->
-            val cal = Calendar.getInstance().apply { add(Calendar.MONTH, -offset) }
-            val mKey = keyFmt.format(cal.time)
-            MonthlyCardBucket(
-                monthKey = mKey,
-                shortLabel = shortFmt.format(cal.time),
-                fullLabel = fullFmt.format(cal.time),
-                logs = byMonth[mKey].orEmpty()
-            )
-        }
+    val monthlyBuckets = remember(rationBills) {
+        PosGraphAnalytics.buildMonthlyBuckets(rationBills)
+    }
+
+    val dailyBuckets = remember(rationBills, selectedGraphMonthKey) {
+        PosGraphAnalytics.buildDailyBucketsForMonth(rationBills, selectedGraphMonthKey)
     }
 
     val subsidyLimit = (draft.subsidyLimitStr.toDoubleOrNull() ?: 0.0).coerceIn(0.0, 1_000_000.0)
@@ -698,7 +697,7 @@ fun MaryamRationCardScreen(
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(2.dp)) {
                         val tabs = listOf(
                             RationCardTab.BILL to language.pick("نیا بل", "New Bill"),
-                            RationCardTab.GRAPH to language.pick("ماہانہ گراف", "Graph"),
+                            RationCardTab.GRAPH to language.pick("گراف", "Graph"),
                             RationCardTab.ITEMS to language.pick("اشیاء", "Items"),
                             RationCardTab.HISTORY to language.pick("ریکارڈ (${rationBills.size})", "History")
                         )
@@ -1064,7 +1063,7 @@ fun MaryamRationCardScreen(
                                     selectedLabelColor = Color.White,
                                     containerColor = MaterialTheme.colorScheme.surface
                                 ),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).testTag("pos_graph_summary_tab")
                             )
                             FilterChip(
                                 selected = graphStep == 1,
@@ -1075,7 +1074,7 @@ fun MaryamRationCardScreen(
                                     selectedLabelColor = Color.White,
                                     containerColor = MaterialTheme.colorScheme.surface
                                 ),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).testTag("pos_graph_quick_log_tab")
                             )
                         }
 
@@ -1179,7 +1178,10 @@ fun MaryamRationCardScreen(
                                                             scannedViaNfc = false
                                                         )
                                                     }
-                                                    graphStep = 0; onClearScannedNfc()
+                                                    selectedGraphMonthKey = currentMonthKey
+                                                    selectedGraphDateKey = currentDateKey
+                                                    graphStep = 0
+                                                    onClearScannedNfc()
                                                 }
                                             }
                                         },
@@ -1190,117 +1192,640 @@ fun MaryamRationCardScreen(
                                     ) {
                                         Icon(Icons.Default.BarChart, contentDescription = null)
                                         Spacer(Modifier.size(6.dp))
-                                        Text(language.pick("کارڈ ماہانہ گراف میں محفوظ کریں", "Save Card to Monthly Graph"), fontWeight = FontWeight.Bold)
+                                        Text(language.pick("کارڈ گراف میں محفوظ کریں", "Save Card to Graph"), fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
                         } else {
-                            // Graph + KPI + Scrollable Month Log list
-                            val activeBucket = monthlyBuckets.firstOrNull { it.monthKey == selectedGraphMonthKey } ?: monthlyBuckets.last()
-                            val totalCardsCount = activeBucket.logs.size
-                            val totalGrossAmount = activeBucket.logs.sumOf { it.totalAmount }
-                            val feeRate = (govtFeePercentStr.toDoubleOrNull() ?: 2.32).coerceIn(0.0, 100.0)
-                            val govtFeeCut = (totalGrossAmount * feeRate) / 100.0
-                            val netRemainingAfterFee = (totalGrossAmount - govtFeeCut).coerceAtLeast(0.0)
-                            val maxCount = (monthlyBuckets.maxOfOrNull { it.logs.size } ?: 1).coerceAtLeast(1)
+                            // Period Mode Switch: Monthly vs Daily (Date-Wise)
+                            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                                SegmentedButton(
+                                    selected = graphPeriodMode == 0,
+                                    onClick = { graphPeriodMode = 0 },
+                                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                                    modifier = Modifier.testTag("pos_graph_mode_monthly")
+                                ) {
+                                    Text(
+                                        text = language.pick("ماہانہ گراف", "Monthly"),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                SegmentedButton(
+                                    selected = graphPeriodMode == 1,
+                                    onClick = { graphPeriodMode = 1 },
+                                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                                    modifier = Modifier.testTag("pos_graph_mode_daily")
+                                ) {
+                                    Text(
+                                        text = language.pick("روزانہ (ڈیٹ وائز)", "Daily (Date-Wise)"),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
 
-                            Card(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(18.dp),
-                                border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.65f)),
-                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                            ) {
-                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                        Text(
-                                            text = "${activeBucket.fullLabel} ($totalCardsCount)",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.ExtraBold,
-                                            color = RationImperialGreen
-                                        )
-                                        Text(
-                                            text = "${language.pick("فیس", "Fee")}: $feeRate%",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = UdharCrimson,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                            val feeRate = (govtFeePercentStr.toDoubleOrNull() ?: 2.32).coerceIn(0.0, 100.0)
+
+                            if (graphPeriodMode == 0) {
+                                // Monthly Graph + KPI + Scrollable Month Log list
+                                val activeBucket = monthlyBuckets.firstOrNull { it.monthKey == selectedGraphMonthKey } ?: monthlyBuckets.last()
+                                val totalCardsCount = activeBucket.cardsCount
+                                val totalGrossAmount = activeBucket.grossAmount
+                                val govtFeeCut = activeBucket.govtFeeCut(feeRate)
+                                val netRemainingAfterFee = activeBucket.netAfterFee(feeRate)
+                                val maxCount = (monthlyBuckets.maxOfOrNull { it.cardsCount } ?: 1).coerceAtLeast(1)
+
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f).fillMaxWidth().testTag("monthly_cards_list"),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    item(key = "monthly_summary_header") {
+                                        Card(
+                                            modifier = Modifier.fillMaxWidth().testTag("monthly_summary_card"),
+                                            shape = RoundedCornerShape(18.dp),
+                                            border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.65f)),
+                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                        ) {
+                                            Column(modifier = Modifier.padding(11.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        text = "${activeBucket.fullLabel} ($totalCardsCount)",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = RationImperialGreen
+                                                    )
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Surface(
+                                                            color = RationImperialGreen.copy(alpha = 0.12f),
+                                                            shape = RoundedCornerShape(8.dp),
+                                                            modifier = Modifier
+                                                                .clickable { graphPeriodMode = 1 }
+                                                                .testTag("monthly_open_daily_btn")
+                                                        ) {
+                                                            Text(
+                                                                text = language.pick("ڈیٹ وائز →", "Days →"),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = RationImperialGreen,
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                            )
+                                                        }
+                                                        Surface(
+                                                            color = UdharCrimson.copy(alpha = 0.10f),
+                                                            shape = RoundedCornerShape(8.dp),
+                                                            modifier = Modifier
+                                                                .clickable { showEditFeePercentDialog = true }
+                                                                .testTag("edit_fee_percent_btn")
+                                                        ) {
+                                                            Text(
+                                                                text = "${language.pick("فیس", "Fee")}: $feeRate% ✎",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = UdharCrimson,
+                                                                fontWeight = FontWeight.Bold,
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalAlignment = Alignment.Bottom
+                                                ) {
+                                                    monthlyBuckets.forEach { bucket ->
+                                                        val isSelected = bucket.monthKey == activeBucket.monthKey
+                                                        val ratio = (bucket.cardsCount.toFloat() / maxCount.toFloat()).coerceIn(0.08f, 1f)
+                                                        Column(
+                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .background(if (isSelected) RationImperialGreen.copy(alpha = 0.14f) else Color.Transparent)
+                                                                .clickable { selectedGraphMonthKey = bucket.monthKey }
+                                                                .testTag("monthly_bar_${bucket.monthKey}")
+                                                                .padding(horizontal = 7.dp, vertical = 4.dp)
+                                                        ) {
+                                                            Text("${bucket.cardsCount}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = if (isSelected) RationImperialGreen else MaterialTheme.colorScheme.onSurfaceVariant)
+                                                            Canvas(modifier = Modifier.size(width = 20.dp, height = 46.dp)) {
+                                                                val barH = size.height * ratio
+                                                                drawRoundRect(
+                                                                    color = if (isSelected) RationImperialGreen else SaffronSecondary.copy(alpha = 0.7f),
+                                                                    topLeft = Offset(0f, size.height - barH),
+                                                                    size = Size(size.width, barH),
+                                                                    cornerRadius = CornerRadius(6f, 6f)
+                                                                )
+                                                            }
+                                                            Text(bucket.shortLabel, style = MaterialTheme.typography.labelSmall, fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium)
+                                                        }
+                                                    }
+                                                }
+
+                                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Surface(color = RationImperialGreen.copy(alpha = 0.12f), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                                                        Column(modifier = Modifier.padding(8.dp)) {
+                                                            Text(language.pick("کل اماؤنٹ", "Gross"), style = MaterialTheme.typography.labelSmall)
+                                                            Text(formatPkr(totalGrossAmount, language), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = RationImperialGreen, maxLines = 1)
+                                                        }
+                                                    }
+                                                    Surface(color = UdharCrimson.copy(alpha = 0.10f), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                                                        Column(modifier = Modifier.padding(8.dp)) {
+                                                            Text(language.pick("فیس ($feeRate%)", "Fee Cut"), style = MaterialTheme.typography.labelSmall)
+                                                            Text("-${formatPkr(govtFeeCut, language)}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = UdharCrimson, maxLines = 1)
+                                                        }
+                                                    }
+                                                    Surface(color = ProfitGreen.copy(alpha = 0.14f), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                                                        Column(modifier = Modifier.padding(8.dp)) {
+                                                            Text(language.pick("خالص بقایا", "Net"), style = MaterialTheme.typography.labelSmall)
+                                                            Text(formatPkr(netRemainingAfterFee, language), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = ProfitGreen, maxLines = 1)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
 
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.Bottom
-                                    ) {
-                                        monthlyBuckets.forEach { bucket ->
-                                            val isSelected = bucket.monthKey == activeBucket.monthKey
-                                            val ratio = (bucket.logs.size.toFloat() / maxCount.toFloat()).coerceIn(0.08f, 1f)
-                                            Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(if (isSelected) RationImperialGreen.copy(alpha = 0.14f) else Color.Transparent)
-                                                    .clickable { selectedGraphMonthKey = bucket.monthKey }
-                                                    .padding(horizontal = 7.dp, vertical = 4.dp)
-                                            ) {
-                                                Text("${bucket.logs.size}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = if (isSelected) RationImperialGreen else MaterialTheme.colorScheme.onSurfaceVariant)
-                                                Canvas(modifier = Modifier.size(width = 20.dp, height = 54.dp)) {
-                                                    val barH = size.height * ratio
-                                                    drawRoundRect(
-                                                        color = if (isSelected) RationImperialGreen else SaffronSecondary.copy(alpha = 0.7f),
-                                                        topLeft = Offset(0f, size.height - barH),
-                                                        size = Size(size.width, barH),
-                                                        cornerRadius = CornerRadius(6f, 6f)
+                                    items(activeBucket.logs, key = { "graph_${it.id}" }) { entry ->
+                                        Card(
+                                            modifier = Modifier.fillMaxWidth().clickable { onOpenReceipt(entry) },
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                        ) {
+                                            Row(modifier = Modifier.fillMaxWidth().padding(11.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(entry.beneficiaryName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    LtrCodeText(
+                                                        text = "${entry.cardNumber.ifBlank { entry.cardUid }} • ${ReceiptFormatter.formatDateTime(entry.createdAt?.toDate()?.time ?: System.currentTimeMillis())}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1
                                                     )
                                                 }
-                                                Text(bucket.shortLabel, style = MaterialTheme.typography.labelSmall, fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium)
-                                            }
-                                        }
-                                    }
-
-                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Surface(color = RationImperialGreen.copy(alpha = 0.12f), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
-                                            Column(modifier = Modifier.padding(8.dp)) {
-                                                Text(language.pick("کل اماؤنٹ", "Gross"), style = MaterialTheme.typography.labelSmall)
-                                                Text(formatPkr(totalGrossAmount, language), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = RationImperialGreen, maxLines = 1)
-                                            }
-                                        }
-                                        Surface(color = UdharCrimson.copy(alpha = 0.10f), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
-                                            Column(modifier = Modifier.padding(8.dp)) {
-                                                Text(language.pick("فیس ($feeRate%)", "Fee Cut"), style = MaterialTheme.typography.labelSmall)
-                                                Text("-${formatPkr(govtFeeCut, language)}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = UdharCrimson, maxLines = 1)
-                                            }
-                                        }
-                                        Surface(color = ProfitGreen.copy(alpha = 0.14f), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
-                                            Column(modifier = Modifier.padding(8.dp)) {
-                                                Text(language.pick("خالص بقایا", "Net"), style = MaterialTheme.typography.labelSmall)
-                                                Text(formatPkr(netRemainingAfterFee, language), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = ProfitGreen, maxLines = 1)
+                                                Text(formatPkr(entry.totalAmount, language), fontWeight = FontWeight.ExtraBold, color = RationImperialGreen)
                                             }
                                         }
                                     }
                                 }
-                            }
+                            } else {
+                                // Daily / Date-Wise Graph + Selected Date Breakdown + Card List
+                                val resolvedDateKey = remember(dailyBuckets, selectedGraphDateKey, currentDateKey) {
+                                    PosGraphAnalytics.resolveSelectedDateKey(
+                                        dailyBuckets = dailyBuckets,
+                                        currentSelectedDateKey = selectedGraphDateKey,
+                                        todayDateKey = currentDateKey
+                                    )
+                                }
+                                val activeDailyBucket = remember(dailyBuckets, resolvedDateKey, rationBills) {
+                                    dailyBuckets.firstOrNull { it.dateKey == resolvedDateKey }
+                                        ?: PosGraphAnalytics.buildFallbackDailyBucket(resolvedDateKey, rationBills)
+                                }
+                                val dailyMaxCount = remember(dailyBuckets) {
+                                    (dailyBuckets.maxOfOrNull { it.cardsCount } ?: 1).coerceAtLeast(1)
+                                }
+                                val activeDaysInMonth = remember(dailyBuckets) {
+                                    dailyBuckets.filter { it.cardsCount > 0 }.asReversed()
+                                }
+                                val dailyRowState = rememberLazyListState()
+                                val selectedBarIndex = remember(dailyBuckets, activeDailyBucket.dateKey) {
+                                    dailyBuckets.indexOfFirst { it.dateKey == activeDailyBucket.dateKey }.coerceAtLeast(0)
+                                }
+                                LaunchedEffect(activeDailyBucket.dateKey, dailyBuckets.size, graphPeriodMode) {
+                                    if (graphPeriodMode == 1 && dailyBuckets.isNotEmpty()) {
+                                        val idx = selectedBarIndex.coerceIn(0, dailyBuckets.lastIndex)
+                                        runCatching { dailyRowState.scrollToItem(idx) }
+                                    }
+                                }
 
-                            LazyColumn(
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                items(activeBucket.logs, key = { "graph_${it.id}" }) { entry ->
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth().clickable { onOpenReceipt(entry) },
-                                        shape = RoundedCornerShape(12.dp),
-                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                                    ) {
-                                        Row(modifier = Modifier.fillMaxWidth().padding(11.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(entry.beneficiaryName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                LtrCodeText(
-                                                    text = "${entry.cardNumber.ifBlank { entry.cardUid }} • ${ReceiptFormatter.formatDateTime(entry.createdAt?.toDate()?.time ?: System.currentTimeMillis())}",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1
-                                                )
+                                val stepDateByDays: (Int) -> Unit = { deltaDays ->
+                                    val keyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                                    val monthFmt = SimpleDateFormat("yyyy-MM", Locale.US)
+                                    val cal = Calendar.getInstance().apply {
+                                        time = runCatching { keyFmt.parse(activeDailyBucket.dateKey) }.getOrNull() ?: Date()
+                                        add(Calendar.DAY_OF_MONTH, deltaDays)
+                                    }
+                                    selectedGraphMonthKey = monthFmt.format(cal.time)
+                                    selectedGraphDateKey = keyFmt.format(cal.time)
+                                }
+
+                                val openNativeDatePicker: () -> Unit = {
+                                    val keyFmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                                    val monthFmt = SimpleDateFormat("yyyy-MM", Locale.US)
+                                    val cal = Calendar.getInstance().apply {
+                                        time = runCatching { keyFmt.parse(activeDailyBucket.dateKey) }.getOrNull() ?: Date()
+                                    }
+                                    DatePickerDialog(
+                                        context,
+                                        { _, year, month, dayOfMonth ->
+                                            val pickedCal = Calendar.getInstance().apply {
+                                                set(Calendar.YEAR, year)
+                                                set(Calendar.MONTH, month)
+                                                set(Calendar.DAY_OF_MONTH, dayOfMonth)
                                             }
-                                            Text(formatPkr(entry.totalAmount, language), fontWeight = FontWeight.ExtraBold, color = RationImperialGreen)
+                                            selectedGraphMonthKey = monthFmt.format(pickedCal.time)
+                                            selectedGraphDateKey = keyFmt.format(pickedCal.time)
+                                        },
+                                        cal.get(Calendar.YEAR),
+                                        cal.get(Calendar.MONTH),
+                                        cal.get(Calendar.DAY_OF_MONTH)
+                                    ).show()
+                                }
+
+                                val dailyCardsCount = activeDailyBucket.cardsCount
+                                val dailyGrossAmount = activeDailyBucket.grossAmount
+                                val dailyGovtFeeCut = activeDailyBucket.govtFeeCut(feeRate)
+                                val dailyServiceFee = activeDailyBucket.serviceFeeTotal
+                                val dailyNetAmount = activeDailyBucket.netAfterFee(feeRate)
+                                val activeMonthLabel = monthlyBuckets.firstOrNull { it.monthKey == activeDailyBucket.monthKey }?.fullLabel
+                                    ?: activeDailyBucket.monthKey
+
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f).fillMaxWidth().testTag("daily_cards_list"),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    item(key = "daily_summary_header") {
+                                        Card(
+                                            modifier = Modifier.fillMaxWidth().testTag("daily_summary_card"),
+                                            shape = RoundedCornerShape(18.dp),
+                                            border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.65f)),
+                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                        ) {
+                                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                // Date Controls & Fee Badge
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                                    ) {
+                                                        IconButton(
+                                                            onClick = { stepDateByDays(-1) },
+                                                            modifier = Modifier.size(34.dp).testTag("daily_prev_day_btn")
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Default.ChevronLeft,
+                                                                contentDescription = language.pick("پچھلا دن", "Previous Day"),
+                                                                tint = RationImperialGreen
+                                                            )
+                                                        }
+                                                        Column(
+                                                            modifier = Modifier
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .clickable { openNativeDatePicker() }
+                                                                .padding(horizontal = 4.dp, vertical = 2.dp)
+                                                                .testTag("daily_selected_date_header")
+                                                        ) {
+                                                            LtrCodeText(
+                                                                text = activeDailyBucket.fullLabel + if (activeDailyBucket.dateKey == currentDateKey) language.pick(" (آج)", " (Today)") else "",
+                                                                style = MaterialTheme.typography.titleSmall,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                color = RationImperialGreen,
+                                                                maxLines = 1
+                                                            )
+                                                            Text(
+                                                                text = "$activeMonthLabel • ${language.pick("کارڈ: $dailyCardsCount", "Cards: $dailyCardsCount")}",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                        IconButton(
+                                                            onClick = { stepDateByDays(1) },
+                                                            modifier = Modifier.size(34.dp).testTag("daily_next_day_btn")
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Default.ChevronRight,
+                                                                contentDescription = language.pick("اگلا دن", "Next Day"),
+                                                                tint = RationImperialGreen
+                                                            )
+                                                        }
+                                                    }
+
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Surface(
+                                                            color = RationImperialGreen.copy(alpha = 0.12f),
+                                                            shape = RoundedCornerShape(8.dp),
+                                                            modifier = Modifier
+                                                                .clickable { openNativeDatePicker() }
+                                                                .testTag("daily_pick_date_btn")
+                                                        ) {
+                                                            Row(
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                                verticalAlignment = Alignment.CenterVertically
+                                                            ) {
+                                                                Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = RationImperialGreen, modifier = Modifier.size(14.dp))
+                                                                Text(
+                                                                    text = language.pick("تاریخ", "Date"),
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    fontWeight = FontWeight.Bold,
+                                                                    color = RationImperialGreen
+                                                                )
+                                                            }
+                                                        }
+                                                        Surface(
+                                                            color = UdharCrimson.copy(alpha = 0.10f),
+                                                            shape = RoundedCornerShape(8.dp),
+                                                            modifier = Modifier
+                                                                .clickable { showEditFeePercentDialog = true }
+                                                                .testTag("daily_edit_fee_percent_btn")
+                                                        ) {
+                                                            Text(
+                                                                text = "$feeRate% ✎",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = UdharCrimson,
+                                                                fontWeight = FontWeight.Bold,
+                                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                // Per-Day Bar Chart (Each bar clickable to drill into that exact date)
+                                                LazyRow(
+                                                    state = dailyRowState,
+                                                    modifier = Modifier.fillMaxWidth().testTag("daily_bar_chart"),
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                    verticalAlignment = Alignment.Bottom
+                                                ) {
+                                                    itemsIndexed(dailyBuckets, key = { _, b -> b.dateKey }) { _, bucket ->
+                                                        val isSelected = bucket.dateKey == activeDailyBucket.dateKey
+                                                        val hasCards = bucket.cardsCount > 0
+                                                        val ratio = if (hasCards) {
+                                                            (bucket.cardsCount.toFloat() / dailyMaxCount.toFloat()).coerceIn(0.16f, 1f)
+                                                        } else {
+                                                            0.07f
+                                                        }
+                                                        Column(
+                                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                                            modifier = Modifier
+                                                                .widthIn(min = 38.dp)
+                                                                .heightIn(min = 48.dp)
+                                                                .clip(RoundedCornerShape(8.dp))
+                                                                .background(
+                                                                    when {
+                                                                        isSelected -> RationImperialGreen.copy(alpha = 0.16f)
+                                                                        hasCards -> SaffronSecondary.copy(alpha = 0.08f)
+                                                                        else -> Color.Transparent
+                                                                    }
+                                                                )
+                                                                .clickable { selectedGraphDateKey = bucket.dateKey }
+                                                                .testTag("daily_bar_${bucket.dateKey}")
+                                                                .padding(horizontal = 5.dp, vertical = 3.dp)
+                                                        ) {
+                                                            Text(
+                                                                text = "${bucket.cardsCount}",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = if (isSelected || hasCards) FontWeight.Bold else FontWeight.Normal,
+                                                                color = when {
+                                                                    isSelected -> RationImperialGreen
+                                                                    hasCards -> MaterialTheme.colorScheme.onSurface
+                                                                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                                                }
+                                                            )
+                                                            Canvas(modifier = Modifier.size(width = 18.dp, height = 42.dp)) {
+                                                                val barH = size.height * ratio
+                                                                drawRoundRect(
+                                                                    color = when {
+                                                                        isSelected -> RationImperialGreen
+                                                                        hasCards -> SaffronSecondary.copy(alpha = 0.85f)
+                                                                        else -> Color.Gray.copy(alpha = 0.25f)
+                                                                    },
+                                                                    topLeft = Offset(0f, size.height - barH),
+                                                                    size = Size(size.width, barH),
+                                                                    cornerRadius = CornerRadius(6f, 6f)
+                                                                )
+                                                            }
+                                                            Text(
+                                                                text = bucket.dayOfMonthLabel,
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium,
+                                                                color = if (isSelected) RationImperialGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                // Quick Jump Chips for Active Days in the Month
+                                                if (activeDaysInMonth.isNotEmpty()) {
+                                                    LazyRow(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        items(activeDaysInMonth, key = { "chip_${it.dateKey}" }) { dayBucket ->
+                                                            val isSel = dayBucket.dateKey == activeDailyBucket.dateKey
+                                                            FilterChip(
+                                                                selected = isSel,
+                                                                onClick = { selectedGraphDateKey = dayBucket.dateKey },
+                                                                label = {
+                                                                    LtrCodeText(
+                                                                        text = "${dayBucket.shortLabel} (${dayBucket.cardsCount})",
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        fontWeight = FontWeight.Bold,
+                                                                        color = if (isSel) Color.White else MaterialTheme.colorScheme.onSurface
+                                                                    )
+                                                                },
+                                                                colors = FilterChipDefaults.filterChipColors(
+                                                                    selectedContainerColor = RationImperialGreen,
+                                                                    selectedLabelColor = Color.White,
+                                                                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                                                ),
+                                                                modifier = Modifier.testTag("daily_chip_${dayBucket.dateKey}")
+                                                            )
+                                                        }
+                                                    }
+                                                }
+
+                                                // 2x2 Summary KPI Grid for Selected Date (Cards, Gross, Fee Cut, Net)
+                                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Surface(color = RationAmberGold.copy(alpha = 0.14f), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                                                        Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+                                                            Text(language.pick("کارڈ تعداد", "Cards Done"), style = MaterialTheme.typography.labelSmall)
+                                                            Text(
+                                                                text = "$dailyCardsCount ${language.pick("کارڈ", "Cards")}",
+                                                                style = MaterialTheme.typography.titleSmall,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                color = EmeraldPrimaryDark,
+                                                                maxLines = 1,
+                                                                modifier = Modifier.testTag("daily_summary_cards_count")
+                                                            )
+                                                        }
+                                                    }
+                                                    Surface(color = RationImperialGreen.copy(alpha = 0.12f), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                                                        Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+                                                            Text(language.pick("کل پیسے", "Total Amount"), style = MaterialTheme.typography.labelSmall)
+                                                            Text(
+                                                                text = formatPkr(dailyGrossAmount, language),
+                                                                style = MaterialTheme.typography.titleSmall,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                color = RationImperialGreen,
+                                                                maxLines = 1,
+                                                                modifier = Modifier.testTag("daily_summary_total_amount")
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Surface(color = UdharCrimson.copy(alpha = 0.10f), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                                                        Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+                                                            Text(language.pick("فیس کٹوتی ($feeRate%)", "Fee Cut ($feeRate%)"), style = MaterialTheme.typography.labelSmall)
+                                                            Text(
+                                                                text = "-${formatPkr(dailyGovtFeeCut, language)}",
+                                                                style = MaterialTheme.typography.titleSmall,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                color = UdharCrimson,
+                                                                maxLines = 1,
+                                                                modifier = Modifier.testTag("daily_summary_fee_cut")
+                                                            )
+                                                            if (dailyServiceFee > 0.0) {
+                                                                Text(
+                                                                    text = language.pick("سروس فیس: ${formatPkr(dailyServiceFee, language)}", "Service Fee: ${formatPkr(dailyServiceFee, language)}"),
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = UdharCrimson,
+                                                                    maxLines = 1
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                    Surface(color = ProfitGreen.copy(alpha = 0.14f), shape = RoundedCornerShape(10.dp), modifier = Modifier.weight(1f)) {
+                                                        Column(modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp)) {
+                                                            Text(language.pick("خالص رقم", "Net Amount"), style = MaterialTheme.typography.labelSmall)
+                                                            Text(
+                                                                text = formatPkr(dailyNetAmount, language),
+                                                                style = MaterialTheme.typography.titleSmall,
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                color = ProfitGreen,
+                                                                maxLines = 1,
+                                                                modifier = Modifier.testTag("daily_summary_net_amount")
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    item(key = "daily_cards_section_title") {
+                                        Text(
+                                            text = language.pick(
+                                                "${activeDailyBucket.fullLabel} کے کارڈز ($dailyCardsCount)",
+                                                "Cards on ${activeDailyBucket.fullLabel} ($dailyCardsCount)"
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                        )
+                                    }
+
+                                    // List of all Cards done on the Selected Date
+                                    if (activeDailyBucket.logs.isEmpty()) {
+                                        item(key = "daily_empty_state_item") {
+                                            Card(
+                                                modifier = Modifier.fillMaxWidth().testTag("daily_empty_state"),
+                                                shape = RoundedCornerShape(14.dp),
+                                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                                                    verticalArrangement = Arrangement.Center,
+                                                    horizontalAlignment = Alignment.CenterHorizontally
+                                                ) {
+                                                    Icon(Icons.Default.CreditCard, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), modifier = Modifier.size(32.dp))
+                                                    Spacer(Modifier.size(6.dp))
+                                                    Text(
+                                                        text = language.pick(
+                                                            "${activeDailyBucket.fullLabel} کو کوئی کارڈ انٹری نہیں ہوئی",
+                                                            "No cards recorded on ${activeDailyBucket.fullLabel}"
+                                                        ),
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        textAlign = TextAlign.Center,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                    Spacer(Modifier.size(8.dp))
+                                                    OutlinedButton(onClick = { graphStep = 1 }) {
+                                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                        Spacer(Modifier.size(4.dp))
+                                                        Text(language.pick("فوری کارڈ اندراج کریں", "Log a Card Now"))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        items(activeDailyBucket.logs, key = { "daily_${it.id}" }) { entry ->
+                                            val entryFeeCut = (entry.totalAmount * feeRate) / 100.0
+                                            val entryTime = PosGraphAnalytics.formatTimeAmPm(entry.createdAt?.toDate()?.time ?: 0L)
+                                            val cardCode = entry.cardNumber.ifBlank { entry.cardUid.ifBlank { entry.billNumber } }
+                                            Card(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable { onOpenReceipt(entry) }
+                                                    .testTag("daily_card_item_${entry.id}"),
+                                                shape = RoundedCornerShape(12.dp),
+                                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth().padding(11.dp),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                        Text(
+                                                            text = entry.beneficiaryName.ifBlank { language.pick("نامعلوم صارف", "Unknown Holder") },
+                                                            fontWeight = FontWeight.Bold,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                        LtrCodeText(
+                                                            text = listOfNotNull(
+                                                                cardCode.takeIf { it.isNotBlank() },
+                                                                entry.cnic.takeIf { it.isNotBlank() },
+                                                                entryTime
+                                                            ).joinToString(" • "),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                    Column(horizontalAlignment = Alignment.End) {
+                                                        Text(
+                                                            text = formatPkr(entry.totalAmount, language),
+                                                            fontWeight = FontWeight.ExtraBold,
+                                                            color = RationImperialGreen
+                                                        )
+                                                        Text(
+                                                            text = buildString {
+                                                                append(language.pick("فیس: ", "Fee: "))
+                                                                append("-${formatPkr(entryFeeCut, language)}")
+                                                                if (entry.feeDeduction > 0.0) {
+                                                                    append(" (+${formatPkr(entry.feeDeduction, language)})")
+                                                                }
+                                                            },
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = UdharCrimson,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1718,6 +2243,40 @@ fun MaryamRationCardScreen(
             title = { Text(language.pick("POS کارڈ معلومات", "POS Card Info")) },
             text = { Text(language.pick("ایک کارڈ پر 1، 2 یا 3 مہینے کا راشن منتخب کیا جا سکتا ہے اور ریکارڈ میں ہر بل کو ایڈٹ کر کے رقم یا نقد/کارڈ کی تقسیم بدلی جا سکتی ہے۔ ہیلپ لائن: 1105", "Select 1, 2, or 3 ration months on a single card and edit any saved bill from History to adjust total amount or cash top-up. Helpline: 1105")) },
             confirmButton = { Button(onClick = { showProgramInfoDialog = false }) { Text(language.pick("ٹھیک ہے", "OK")) } }
+        )
+    }
+
+    if (showEditFeePercentDialog) {
+        var tempFeeStr by remember(showEditFeePercentDialog) { mutableStateOf(govtFeePercentStr) }
+        AlertDialog(
+            onDismissRequest = { showEditFeePercentDialog = false },
+            title = { Text(language.pick("فیس کٹوتی شرح (%)", "Govt / POS Fee Rate (%)"), fontWeight = FontWeight.Bold) },
+            text = {
+                OutlinedTextField(
+                    value = tempFeeStr,
+                    onValueChange = { raw -> tempFeeStr = raw.filter { c -> c.isDigit() || c == '.' } },
+                    label = { Text(language.pick("فیس فیصد (%)", "Fee Percentage (%)")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("fee_percent_dialog_input")
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val parsed = (tempFeeStr.toDoubleOrNull() ?: 2.32).coerceIn(0.0, 100.0)
+                        govtFeePercentStr = parsed.toString()
+                        showEditFeePercentDialog = false
+                    }
+                ) {
+                    Text(language.pick("محفوظ کریں", "Apply"))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditFeePercentDialog = false }) {
+                    Text(language.pick("منسوخ", "Cancel"))
+                }
+            }
         )
     }
 }

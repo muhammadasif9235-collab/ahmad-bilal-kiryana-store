@@ -32,6 +32,7 @@ import com.example.data.RegularBillDraft
 import com.example.data.ShopPreferences
 import com.example.data.ShopRepository
 import com.example.data.ShopSettings
+import com.example.data.StockDuplicateSummary
 import com.example.data.StockMovement
 import com.example.data.StockMovementType
 import com.example.data.UiState
@@ -184,6 +185,16 @@ class ShopViewModel(
         .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
 
+    val stockDuplicateSummary: StateFlow<StockDuplicateSummary> = combine(
+        productsState,
+        usedInStockOrPosIds
+    ) { prodState, usedIds ->
+        val products = (prodState as? UiState.Success)?.data ?: emptyList()
+        CatalogNameMatcher.computeStockDuplicateSummary(products, usedIds)
+    }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), StockDuplicateSummary())
+
     private fun <T> Flow<T>.toUiState(label: String): StateFlow<UiState<T>> =
         this.map<T, UiState<T>> { UiState.Success(it) }
             .catch { error ->
@@ -245,12 +256,14 @@ class ShopViewModel(
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
-            delay(350)
+            delay(150)
             val alreadyMigrated = runCatching {
                 preferences.settingsFlow.first().unifiedCatalogMigrated
             }.getOrDefault(false)
-            repository.seedGujratCatalogIfEmpty(seedMissingDefaults = !alreadyMigrated)
-            repository.seedMaryamRationItemsIfEmpty(seedDefaultItemsIfNeeded = !alreadyMigrated)
+            val hasZeroProducts = repository.countProductsOnce() == 0
+            val seedDefaults = !alreadyMigrated || hasZeroProducts
+            repository.seedGujratCatalogIfEmpty(seedMissingDefaults = seedDefaults)
+            repository.seedMaryamRationItemsIfEmpty(seedDefaultItemsIfNeeded = seedDefaults)
             val mergeReport = repository.deduplicateUnifiedCatalogWithReport().getOrNull()
             if (mergeReport != null) {
                 if (mergeReport.idRemap.isNotEmpty()) {
@@ -807,6 +820,27 @@ class ShopViewModel(
                 showMessage(
                     "ڈپلیکیٹس مرج نہ ہو سکے: ${err.localizedMessage}",
                     "Merge failed: ${err.localizedMessage}"
+                )
+            }
+        }
+    }
+
+    fun reloadDefaultCatalog() {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.reloadDefaultKiryanaCatalog()
+            _isBusy.value = false
+            result.onSuccess { count ->
+                showMessage(
+                    if (count > 0) "$count کریانہ آئٹمز اسٹاک میں لوڈ ہو گئے"
+                    else "تمام کریانہ آئٹمز پہلے سے موجود ہیں",
+                    if (count > 0) "Loaded $count Kiryana items into Stock"
+                    else "Kiryana catalog is already up to date"
+                )
+            }.onFailure { err ->
+                showMessage(
+                    "اسٹاک لوڈ نہ ہو سکا: ${err.localizedMessage}",
+                    "Could not load catalog: ${err.localizedMessage}"
                 )
             }
         }

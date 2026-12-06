@@ -46,7 +46,11 @@ class MainActivityStartupTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("bottom_nav_stock").performClick()
+        composeRule.mainClock.advanceTimeBy(1500L)
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("stock_search_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("stock_filter_all").assertIsDisplayed()
+        composeRule.onNodeWithTag("add_product_fab").assertIsDisplayed()
 
         composeRule.onNodeWithTag("bottom_nav_khata").performClick()
         composeRule.waitForIdle()
