@@ -39,6 +39,24 @@ fun formatQty(qty: Double): String {
     return if (qty % 1.0 == 0.0) qty.toLong().toString() else String.format(Locale.US, "%.2f", qty).trimEnd('0').trimEnd('.')
 }
 
+private val BIDI_CONTROL_CHARS = charArrayOf('\u2066', '\u2067', '\u2068', '\u2069', '\u200E', '\u200F', '\u202A', '\u202B', '\u202C', '\u202D', '\u202E')
+
+fun stripBidiControls(value: String): String {
+    if (value.isEmpty()) return value
+    return value.filterNot { it in BIDI_CONTROL_CHARS }
+}
+
+/**
+ * Wraps card numbers, CNICs, NFC UIDs, and IBANs with Unicode Left-to-Right Isolate (LRI .. PDI)
+ * so segments separated by spaces, asterisks (*), hyphens (-), or colons (:) never reverse order
+ * inside RTL Urdu text, banners, WhatsApp share text, or PDF lines.
+ */
+fun formatLtrCode(value: String): String {
+    val clean = stripBidiControls(value).trim()
+    if (clean.isBlank()) return ""
+    return "\u2066$clean\u2069"
+}
+
 fun ProductCategory.label(language: AppLanguage): String = when (this) {
     ProductCategory.FLOUR_RICE -> language.pick("آٹا اور چاول", "Flour & Rice")
     ProductCategory.GHEE_OIL -> language.pick("گھی اور آئل", "Ghee & Oil")

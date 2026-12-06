@@ -8,6 +8,7 @@ import com.example.data.local.ShopLocalDatabase
 import com.example.data.local.toEntity
 import com.example.data.local.toFirebaseTimestamp
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentReference
@@ -26,23 +27,40 @@ import kotlinx.coroutines.tasks.await
  */
 class ShopCloudBackupService(
     private val context: Context,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val providedAuth: FirebaseAuth? = null
 ) {
-    private val db: FirebaseFirestore by lazy { createConfiguredFirestore(context.applicationContext) }
+    private val auth: FirebaseAuth?
+        get() = providedAuth ?: if (FirebaseApp.getApps(context.applicationContext).isNotEmpty()) {
+            runCatching { Firebase.auth }.getOrNull()
+        } else {
+            null
+        }
 
-    fun isGoogleSignedIn(): Boolean = auth.currentUser != null
+    private val db: FirebaseFirestore?
+        get() = if (FirebaseApp.getApps(context.applicationContext).isNotEmpty()) {
+            runCatching { createConfiguredFirestore(context.applicationContext) }.getOrNull()
+        } else {
+            null
+        }
 
-    fun currentGoogleEmail(): String? = auth.currentUser?.email
+    fun isGoogleSignedIn(): Boolean = auth?.currentUser != null
+
+    fun currentGoogleEmail(): String? = auth?.currentUser?.email
 
     private fun requireUid(): String =
-        auth.currentUser?.uid
+        auth?.currentUser?.uid
             ?: throw IllegalStateException("Google Sign-In is required for Cloud Backup.")
 
-    private fun userDoc(uid: String) = db.collection("users").document(uid)
+    private fun requireDb(): FirebaseFirestore =
+        db ?: throw IllegalStateException("Firebase is not initialized yet.")
+
+    private fun userDoc(uid: String) = requireDb().collection("users").document(uid)
 
     suspend fun backupLocalToCloud(localDb: ShopLocalDatabase): Result<Int> {
-        val uid = auth.currentUser?.uid
+        val uid = auth?.currentUser?.uid
             ?: return Result.failure(IllegalStateException("Google Sign-In required"))
+        val activeDb = db
+            ?: return Result.failure(IllegalStateException("Firebase is not initialized yet."))
         val dao = localDb.shopDao()
 
         return try {
@@ -257,7 +275,7 @@ class ShopCloudBackupService(
 
             // Commit in safe chunks under Firestore's 500-op batch limit
             for (chunk in ops.chunked(400)) {
-                val batch = db.batch()
+                val batch = activeDb.batch()
                 for ((ref, payload) in chunk) {
                     batch.set(ref, payload)
                 }
@@ -274,9 +292,13 @@ class ShopCloudBackupService(
     }
 
     suspend fun restoreCloudToLocal(localDb: ShopLocalDatabase): Result<Int> {
-        val uid = auth.currentUser?.uid
+        val uid = auth?.currentUser?.uid
             ?: return Result.failure(IllegalStateException("Google Sign-In required"))
-        val root = userDoc(uid)
+        val root = try {
+            userDoc(uid)
+        } catch (e: Exception) {
+            return Result.failure(e)
+        }
         return try {
             requireUid()
             val products = root.collection("products").get().await()

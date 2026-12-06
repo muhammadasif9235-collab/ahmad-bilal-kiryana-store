@@ -15,6 +15,18 @@ class DuplicateCatalogItemException(
         language.pick(messageUrdu, messageEnglish)
 }
 
+data class CatalogSaveOutcome(
+    val productId: String,
+    val mergedIntoExisting: Boolean,
+    val mergedNameUrdu: String,
+    val mergedNameEnglish: String
+)
+
+data class CatalogMergeReport(
+    val mergedCount: Int = 0,
+    val idRemap: Map<String, String> = emptyMap()
+)
+
 /**
  * Canonicalizes Kiryana & POS product names so word-order permutations
  * (e.g. "چاول ادواڑ" vs "ادواڑ چاول", "لوکل آئل" vs "آئل لوکل"),
@@ -24,12 +36,18 @@ class DuplicateCatalogItemException(
 object CatalogNameMatcher {
 
     private val URDU_ENGLISH_STOP_TOKENS = setOf(
-        "کا", "کی", "کے", "کو", "والا", "والی", "والے", "خالص", "دیسی",
-        "the", "of", "and", "or", "pure", "pack", "packet", "pouch", "bag"
+        "اور", "و", "کا", "کی", "کے", "کو", "والا", "والی", "والے", "خالص",
+        "پیک", "پیکٹ", "پاؤچ", "تھیلا", "عدد",
+        "the", "of", "and", "or", "with", "pure", "pack", "packet", "pouch", "bag", "pc", "pcs", "piece"
     )
 
-    private val DIACRITICS_REGEX = Regex("[\u064B-\u065F\u0670\u06D6-\u06ED\u0640]")
-    private val PUNCTUATION_BETWEEN_NON_DIGITS = Regex("(?<!\\d)\\.(?!\\d)|[,،؛:!?()\\[\\]{}/\\\\\\-–—_+*\"'`~]+")
+    private val UNITARY_ONE_UNIT_REGEX = Regex(
+        "(?<!\\d|\\.)1\\s*(?:کلو|لیٹر|عدد|پیک|kg|kilo|ltr|liter|litre|l|pc|pcs|piece|pack)(?![a-zA-Z0-9\\u0600-\\u06FF])"
+    )
+    private val DIGIT_TO_LETTER_REGEX = Regex("(\\d)([a-zA-Z\\u0600-\\u06FF])")
+    private val LETTER_TO_DIGIT_REGEX = Regex("([a-zA-Z\\u0600-\\u06FF])(\\d)")
+    private val DIACRITICS_REGEX = Regex("[\u064B-\u065F\u0670\u06D6-\u06ED\u0640\u200D\u200E\u200F\u061C]")
+    private val PUNCTUATION_BETWEEN_NON_DIGITS = Regex("(?<!\\d)\\.(?!\\d)|[,،؛:!?()\\[\\]{}/\\\\\\-–—_+*&\"'`~]+")
     private val WHITESPACE_REGEX = Regex("\\s+")
 
     fun normalizeRawText(input: String): String {
@@ -42,6 +60,7 @@ object CatalogNameMatcher {
                 '\u0643', '\u06AA' -> '\u06A9'                     // ك ک
                 '\u0629', '\u0647', '\u06C0', '\u06C2' -> '\u06C1' // ة ه ۀ ۂ -> ہ
                 '\u0624' -> '\u0648'                               // ؤ -> و
+                '\u200C' -> ' '                                    // ZWNJ -> space
                 '\u0679' -> '\u0679'                               // ٹ keep
                 else -> ch
             }
@@ -49,8 +68,16 @@ object CatalogNameMatcher {
         }
         return DIACRITICS_REGEX.replace(sb.toString(), "")
             .let { PUNCTUATION_BETWEEN_NON_DIGITS.replace(it, " ") }
+            .let { DIGIT_TO_LETTER_REGEX.replace(it, "$1 $2") }
+            .let { LETTER_TO_DIGIT_REGEX.replace(it, "$1 $2") }
+            .replace("chilli", "chili")
+            .replace("litre", "liter")
             .let { WHITESPACE_REGEX.replace(it, " ").trim() }
     }
+
+    private fun stripUnitaryPackSuffix(normalized: String): String =
+        UNITARY_ONE_UNIT_REGEX.replace(normalized, " ")
+            .let { WHITESPACE_REGEX.replace(it, " ").trim() }
 
     /**
      * Order-independent token list for comparison.
@@ -59,12 +86,22 @@ object CatalogNameMatcher {
      *   "ادواڑ چاول" -> ["ادواڑ", "چاول"]
      *   "لوکل آئل"   -> ["ایل", "لوکل"]
      *   "آئل لوکل"   -> ["ایل", "لوکل"]
+     *   "آئل اور چاول" vs "چاول اور آئل" -> ["ایل", "چاول"]
+     *   "لوکل بناسپتی گھی (1 کلو)" vs "گھی لوکل" -> ["لوکل", "گھی"]
      */
     fun canonicalTokens(input: String): List<String> {
-        val norm = normalizeRawText(input)
+        val norm = stripUnitaryPackSuffix(normalizeRawText(input))
         if (norm.isBlank()) return emptyList()
         val rawTokens = norm.split(' ').filter { it.isNotBlank() }
-        val filtered = rawTokens.filter { it !in URDU_ENGLISH_STOP_TOKENS }
+        val tokenSet = rawTokens.toSet()
+        val hasGhee = "گھی" in tokenSet || "ghee" in tokenSet
+        val hasOil = "ایل" in tokenSet || "تیل" in tokenSet || "oil" in tokenSet
+        val filtered = rawTokens.filter { token ->
+            if (token in URDU_ENGLISH_STOP_TOKENS) return@filter false
+            if (hasGhee && (token == "بناسپتی" || token == "banaspati")) return@filter false
+            if (hasOil && (token == "کوکنگ" || token == "cooking")) return@filter false
+            true
+        }
         return (if (filtered.isNotEmpty()) filtered else rawTokens).sorted()
     }
 
@@ -74,16 +111,19 @@ object CatalogNameMatcher {
     }
 
     fun joinedSignature(input: String): String {
-        val norm = normalizeRawText(input)
-        return norm.replace(" ", "")
+        val tokens = canonicalTokens(input)
+        return tokens.joinToString("")
     }
 
     /**
-     * Extracts numeric size tokens (e.g. "10", "20", "1.5", "250") so items of different sizes
-     * never falsely collide (e.g. "10kg Atta" vs "20kg Atta").
+     * Extracts numeric size tokens (e.g. "10", "20", "1.5", "250") after ignoring unitary "1 kg/L"
+     * so items of different sizes never falsely collide (e.g. "10kg Atta" vs "20kg Atta", "1.5L" vs "1L").
      */
     private fun numericTokens(input: String): Set<String> =
-        Regex("\\d+(?:\\.\\d+)?").findAll(input).map { it.value }.toSet()
+        Regex("\\d+(?:\\.\\d+)?")
+            .findAll(stripUnitaryPackSuffix(input))
+            .map { it.value }
+            .toSet()
 
     fun namesRepresentSameItem(first: String, second: String): Boolean {
         val normA = normalizeRawText(first)
@@ -103,6 +143,28 @@ object CatalogNameMatcher {
         val joinedA = joinedSignature(normA)
         val joinedB = joinedSignature(normB)
         return joinedA.isNotBlank() && joinedA == joinedB
+    }
+
+    fun productsRepresentSameItem(
+        firstId: String,
+        firstUrdu: String,
+        firstEnglish: String,
+        secondId: String,
+        secondUrdu: String,
+        secondEnglish: String
+    ): Boolean {
+        if (firstId.isNotBlank() && secondId.isNotBlank()) {
+            if (firstId == secondId) return true
+            if (ShopRepository.RATION_TO_PRODUCT_ID_ALIAS[firstId] == secondId ||
+                ShopRepository.RATION_TO_PRODUCT_ID_ALIAS[secondId] == firstId
+            ) {
+                return true
+            }
+        }
+        return namesRepresentSameItem(firstUrdu, secondUrdu) ||
+            namesRepresentSameItem(firstEnglish, secondEnglish) ||
+            namesRepresentSameItem(firstUrdu, secondEnglish) ||
+            namesRepresentSameItem(firstEnglish, secondUrdu)
     }
 
     fun findDuplicateProduct(

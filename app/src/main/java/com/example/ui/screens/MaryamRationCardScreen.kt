@@ -98,6 +98,7 @@ import com.example.data.RationCardBill
 import com.example.data.RationCardItem
 import com.example.data.RationCartItem
 import com.example.i18n.AppLanguage
+import com.example.i18n.formatLtrCode
 import com.example.i18n.formatPkr
 import com.example.i18n.formatQty
 import com.example.i18n.pick
@@ -106,6 +107,8 @@ import com.example.services.NfcHardwareStatus
 import com.example.services.NfcRationCardReader
 import com.example.services.ReceiptFormatter
 import com.example.services.ScannedNfcCard
+import com.example.ui.components.LtrCodeOutlinedTextField
+import com.example.ui.components.LtrCodeText
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.EmeraldPrimaryDark
 import com.example.ui.theme.GoldShimmer
@@ -532,11 +535,19 @@ fun MaryamRationCardScreen(
                                             fontWeight = FontWeight.ExtraBold,
                                             color = Color.White
                                         )
-                                        Text(
-                                            text = if (draft.cardUid.isNotBlank()) "NFC UID: ${draft.cardUid}" else language.pick("کارڈ فون کے پیچھے ٹچ کریں یا تفصیل درج کریں", "Tap card on phone back or type details"),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = GoldShimmer
-                                        )
+                                        if (draft.cardUid.isNotBlank()) {
+                                            LtrCodeText(
+                                                text = "NFC UID: ${draft.cardUid}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = GoldShimmer
+                                            )
+                                        } else {
+                                            Text(
+                                                text = language.pick("کارڈ فون کے پیچھے ٹچ کریں یا تفصیل درج کریں", "Tap card on phone back or type details"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = GoldShimmer
+                                            )
+                                        }
                                     }
                                     IconButton(onClick = onOpenCardScanner) {
                                         Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = Color.White)
@@ -555,10 +566,10 @@ fun MaryamRationCardScreen(
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
-                            OutlinedTextField(
+                            LtrCodeOutlinedTextField(
                                 value = draft.generalCardDigits,
                                 onValueChange = { v -> onUpdateDraft { it.copy(generalCardDigits = v) } },
-                                label = { Text(language.pick("کارڈ نمبر / آخری 4 ہندسے", "Card Number / Last 4 Digits")) },
+                                label = language.pick("کارڈ نمبر / آخری 4 ہندسے", "Card Number / Last 4 Digits"),
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -724,13 +735,24 @@ fun MaryamRationCardScreen(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             if (draft.beneficiaryName.isNotBlank() || draft.cardNumber.isNotBlank()) {
-                                                Text(
-                                                    text = listOf(draft.beneficiaryName, draft.cardNumber).filter { it.isNotBlank() }.joinToString(" • "),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = GoldShimmer,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                                                val formattedCard = formatLtrCode(draft.cardNumber)
+                                                if (draft.beneficiaryName.isBlank()) {
+                                                    LtrCodeText(
+                                                        text = draft.cardNumber,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = GoldShimmer,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = listOf(draft.beneficiaryName, formattedCard).filter { it.isNotBlank() }.joinToString(" • "),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = GoldShimmer,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -791,8 +813,9 @@ fun MaryamRationCardScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         if (draft.cardUid.isNotBlank()) {
-                                            Text(
-                                                text = "${draft.cardNumber.ifBlank { draft.cardUid }} • UID: ${draft.cardUid}",
+                                            val displayCard = draft.cardNumber.ifBlank { draft.cardUid }
+                                            LtrCodeText(
+                                                text = if (displayCard == draft.cardUid) "UID: ${draft.cardUid}" else "$displayCard • UID: ${draft.cardUid}",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = ProfitGreen,
                                                 maxLines = 1,
@@ -920,17 +943,17 @@ fun MaryamRationCardScreen(
                                     )
 
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedTextField(
+                                        LtrCodeOutlinedTextField(
                                             value = draft.cardNumber,
                                             onValueChange = { v -> onUpdateDraft { it.copy(cardNumber = v) } },
-                                            label = { Text(language.pick("کارڈ نمبر / BOP", "Card #")) },
+                                            label = language.pick("کارڈ نمبر / BOP", "Card #"),
                                             singleLine = true,
                                             modifier = Modifier.weight(1f).testTag("pos_card_number_input")
                                         )
-                                        OutlinedTextField(
+                                        LtrCodeOutlinedTextField(
                                             value = draft.cnic,
                                             onValueChange = { v -> onUpdateDraft { it.copy(cnic = v) } },
-                                            label = { Text(language.pick("شناختی کارڈ", "CNIC")) },
+                                            label = language.pick("شناختی کارڈ", "CNIC"),
                                             singleLine = true,
                                             modifier = Modifier.weight(1f)
                                         )
@@ -1061,19 +1084,27 @@ fun MaryamRationCardScreen(
                                             }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(language.pick("فوری کارڈ اندراج (NFC ٹچ و نام)", "Quick Card Log (NFC & Name)"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                                Text(
-                                                    text = if (draft.cardUid.isNotBlank()) "NFC UID: ${draft.cardUid}" else language.pick("دوسرے فون سے کارڈ کرنے کے بعد یہاں ٹچ کریں", "Tap ration card on phone back to fill"),
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (draft.cardUid.isNotBlank()) ProfitGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                                                if (draft.cardUid.isNotBlank()) {
+                                                    LtrCodeText(
+                                                        text = "NFC UID: ${draft.cardUid}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = ProfitGreen
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = language.pick("دوسرے فون سے کارڈ کرنے کے بعد یہاں ٹچ کریں", "Tap ration card on phone back to fill"),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
                                             }
                                         }
 
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedTextField(
+                                            LtrCodeOutlinedTextField(
                                                 value = draft.quickLogCardNo,
                                                 onValueChange = { v -> onUpdateDraft { it.copy(quickLogCardNo = v) } },
-                                                label = { Text(language.pick("کارڈ نمبر (NFC)", "Card Number")) },
+                                                label = language.pick("کارڈ نمبر (NFC)", "Card Number"),
                                                 singleLine = true,
                                                 modifier = Modifier.weight(1f)
                                             )
@@ -1245,7 +1276,7 @@ fun MaryamRationCardScreen(
                                         Row(modifier = Modifier.fillMaxWidth().padding(11.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(entry.beneficiaryName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                Text(
+                                                LtrCodeText(
                                                     text = "${entry.cardNumber.ifBlank { entry.cardUid }} • ${ReceiptFormatter.formatDateTime(entry.createdAt?.toDate()?.time ?: System.currentTimeMillis())}",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1374,9 +1405,17 @@ fun MaryamRationCardScreen(
                                     Row(modifier = Modifier.fillMaxWidth().padding(11.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(bill.beneficiaryName, fontWeight = FontWeight.Bold)
-                                            Text(
-                                                text = "${bill.billNumber} • ${ReceiptFormatter.formatDateTime(bill.createdAt?.toDate()?.time ?: System.currentTimeMillis())}",
-                                                style = MaterialTheme.typography.labelSmall
+                                            val historyMeta = buildString {
+                                                append(bill.billNumber)
+                                                if (bill.cardNumber.isNotBlank()) append(" • ${bill.cardNumber}")
+                                                append(" • ")
+                                                append(ReceiptFormatter.formatDateTime(bill.createdAt?.toDate()?.time ?: System.currentTimeMillis()))
+                                            }
+                                            LtrCodeText(
+                                                text = historyMeta,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                             if (bill.note.isNotBlank()) {
                                                 Text(bill.note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1427,7 +1466,7 @@ fun MaryamRationCardScreen(
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = editName, onValueChange = { editName = it }, label = { Text(language.pick("صارف کا نام", "Beneficiary Name")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = editCardNo, onValueChange = { editCardNo = it }, label = { Text(language.pick("کارڈ نمبر", "Card Number")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    LtrCodeOutlinedTextField(value = editCardNo, onValueChange = { editCardNo = it }, label = language.pick("کارڈ نمبر", "Card Number"), singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(language.pick("مہینے:", "Months:"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         listOf(1, 2, 3).forEach { m ->
@@ -1520,7 +1559,6 @@ fun MaryamRationCardScreen(
                         value = nameUrdu,
                         onValueChange = { nameUrdu = it },
                         label = { Text("اردو نام*") },
-                        isError = duplicateMatch != null,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1528,15 +1566,14 @@ fun MaryamRationCardScreen(
                         value = nameEnglish,
                         onValueChange = { nameEnglish = it },
                         label = { Text("انگلش نام") },
-                        isError = duplicateMatch != null,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     if (duplicateMatch != null) {
                         Surface(
-                            color = UdharCrimson.copy(alpha = 0.12f),
+                            color = SaffronSecondary.copy(alpha = 0.14f),
                             shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.2.dp, UdharCrimson.copy(alpha = 0.65f)),
+                            border = BorderStroke(1.2.dp, SaffronSecondary.copy(alpha = 0.7f)),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -1550,17 +1587,17 @@ fun MaryamRationCardScreen(
                                     Icon(
                                         imageVector = Icons.Default.WarningAmber,
                                         contentDescription = null,
-                                        tint = UdharCrimson,
+                                        tint = SaffronSecondary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Text(
                                         text = language.pick(
-                                            "یہ آئٹم پہلے سے موجود ہے!",
-                                            "This item already exists!"
+                                            "یہ آئٹم پہلے سے موجود ہے — محفوظ کرنے پر خودکار مرج ہو جائے گا!",
+                                            "Already exists — saving will auto-merge into it!"
                                         ),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = UdharCrimson
+                                        color = SaffronSecondary
                                     )
                                 }
                                 Text(
@@ -1604,8 +1641,13 @@ fun MaryamRationCardScreen(
                             editingItem = null
                         }
                     },
-                    enabled = nameUrdu.isNotBlank() && priceStr.toDoubleOrNull() != null && duplicateMatch == null
-                ) { Text(language.pick("محفوظ کریں", "Save")) }
+                    enabled = nameUrdu.isNotBlank() && priceStr.toDoubleOrNull() != null
+                ) {
+                    Text(
+                        if (duplicateMatch != null) language.pick("مرج اور محفوظ کریں", "Merge & Save")
+                        else language.pick("محفوظ کریں", "Save")
+                    )
+                }
             },
             dismissButton = { TextButton(onClick = { showAddItemDialog = false; editingItem = null }) { Text(language.pick("منسوخ", "Cancel")) } }
         )

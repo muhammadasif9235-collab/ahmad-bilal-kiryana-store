@@ -73,34 +73,47 @@ object NfcRationCardReader {
     }
 
     fun checkHardwareStatus(context: Context): NfcHardwareStatus {
-        val adapter = NfcAdapter.getDefaultAdapter(context) ?: return NfcHardwareStatus.NOT_SUPPORTED
-        return if (adapter.isEnabled) NfcHardwareStatus.READY else NfcHardwareStatus.DISABLED
+        return try {
+            val adapter = NfcAdapter.getDefaultAdapter(context) ?: return NfcHardwareStatus.NOT_SUPPORTED
+            if (adapter.isEnabled) NfcHardwareStatus.READY else NfcHardwareStatus.DISABLED
+        } catch (_: Throwable) {
+            NfcHardwareStatus.NOT_SUPPORTED
+        }
     }
 
     fun enableNfcReading(
         activity: Activity,
         onCardScanned: (ScannedNfcCard) -> Unit
     ) {
-        val adapter = NfcAdapter.getDefaultAdapter(activity) ?: return
-        if (!adapter.isEnabled) return
+        val adapter = try {
+            NfcAdapter.getDefaultAdapter(activity)
+        } catch (_: Throwable) {
+            null
+        } ?: return
+        val enabled = try {
+            adapter.isEnabled
+        } catch (_: Throwable) {
+            false
+        }
+        if (!enabled) return
 
-        val intent = Intent(activity, activity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        }
-        val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
-        }
-        val pendingIntent = PendingIntent.getActivity(activity, 0, intent, piFlags)
-        val filters = arrayOf(
-            IntentFilter(NfcAdapter.ACTION_NDEF_DISCOVERED),
-            IntentFilter(NfcAdapter.ACTION_TECH_DISCOVERED),
-            IntentFilter(NfcAdapter.ACTION_TAG_DISCOVERED)
-        )
         try {
+            val intent = Intent(activity, activity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val pendingIntent = PendingIntent.getActivity(activity, 0, intent, piFlags)
+            val filters = arrayOf(
+                IntentFilter(NfcAdapter.ACTION_NDEF_DISCOVERED),
+                IntentFilter(NfcAdapter.ACTION_TECH_DISCOVERED),
+                IntentFilter(NfcAdapter.ACTION_TAG_DISCOVERED)
+            )
             adapter.enableForegroundDispatch(activity, pendingIntent, filters, SUPPORTED_TECH_LISTS)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
 
         val readerFlags = NfcAdapter.FLAG_READER_NFC_A or
@@ -129,19 +142,23 @@ object NfcRationCardReader {
                 readerFlags,
                 extras
             )
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 
     fun disableNfcReading(activity: Activity) {
-        val adapter = NfcAdapter.getDefaultAdapter(activity) ?: return
+        val adapter = try {
+            NfcAdapter.getDefaultAdapter(activity)
+        } catch (_: Throwable) {
+            null
+        } ?: return
         try {
             adapter.disableReaderMode(activity)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
         try {
             adapter.disableForegroundDispatch(activity)
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
         }
     }
 

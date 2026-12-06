@@ -194,15 +194,21 @@ class ShopRepository(
                     }
                 }
 
+                val legacyIdRemap = mutableMapOf<String, String>()
                 for ((src, fromLegacyTable) in sourceItems) {
                     val aliasProdId = RATION_TO_PRODUCT_ID_ALIAS[src.id]
 
                     val matchedIdx = existingProducts.indexOfFirst { p ->
                         p.id == src.id ||
                             (aliasProdId != null && p.id == aliasProdId) ||
-                            CatalogNameMatcher.namesRepresentSameItem(src.nameUrdu, p.nameUrdu) ||
-                            CatalogNameMatcher.namesRepresentSameItem(src.nameEnglish, p.nameEnglish) ||
-                            CatalogNameMatcher.namesRepresentSameItem(src.nameUrdu, p.nameEnglish)
+                            CatalogNameMatcher.productsRepresentSameItem(
+                                firstId = src.id,
+                                firstUrdu = src.nameUrdu,
+                                firstEnglish = src.nameEnglish,
+                                secondId = p.id,
+                                secondUrdu = p.nameUrdu,
+                                secondEnglish = p.nameEnglish
+                            )
                     }
 
                     if (matchedIdx >= 0) {
@@ -218,6 +224,9 @@ class ShopRepository(
                             dao.upsertProduct(updated)
                             existingProducts[matchedIdx] = updated
                             mergedCount++
+                        }
+                        if (fromLegacyTable && src.id != existingProd.id) {
+                            legacyIdRemap[src.id] = existingProd.id
                         }
                     } else {
                         val inferredCategory = inferCategoryFromName(src.nameUrdu, src.nameEnglish).name
@@ -243,6 +252,10 @@ class ShopRepository(
                     }
                 }
 
+                if (legacyIdRemap.isNotEmpty()) {
+                    reassignProductReferencesInTransaction(legacyIdRemap)
+                }
+
                 for (legacy in legacyRationItems) {
                     dao.deleteRationCardItemById(legacy.id)
                 }
@@ -257,93 +270,304 @@ class ShopRepository(
     }
 
     /**
-     * Merges/removes ONLY empty & unused duplicate rows (e.g. an unstocked/0-price seed duplicate
-     * such as "ادواڑ چاول" alongside an already stocked/used "چاول ادواڑ"), while guaranteeing
-     * that any item with Stock qty, selling/cost price, Stock movements, POS orders, or Ration bills
-     * is NEVER deleted.
+     * Automatically merges ALL duplicate items in Room (whether empty OR already populated with
+     * stock, prices, movements, orders, or ration bills) into one canonical item per group.
+     * Combines stock quantities cleanly, keeps non-zero prices/barcodes, drains legacy ration_card_items,
+     * and rewrites every foreign reference (stock_movements, orders, ration_card_bills) to the survivor ID.
      */
-    suspend fun deduplicateUnifiedCatalog(): Result<Int> {
+    suspend fun deduplicateUnifiedCatalog(): Result<Int> =
+        deduplicateUnifiedCatalogWithReport().map { it.mergedCount }
+
+    suspend fun deduplicateUnifiedCatalogWithReport(): Result<CatalogMergeReport> {
         return try {
             val now = System.currentTimeMillis()
-            var removedCount = 0
-            localDb.withTransaction {
-                val all = dao.getAllProductsOnce()
-                if (all.size <= 1) return@withTransaction
+            var mergedCount = 0
+            val idRemap = mutableMapOf<String, String>()
 
-                val usedProductIds = buildSet {
-                    dao.getAllStockMovementsOnce().forEach { mv ->
-                        if (mv.productId.isNotBlank()) add(mv.productId)
-                    }
-                    dao.getAllOrdersOnce().forEach { ord ->
-                        OrderItemJsonSerializer.decode(ord.itemsJson).forEach { item ->
-                            if (item.productId.isNotBlank()) add(item.productId)
+            localDb.withTransaction {
+                val legacyRationItems = dao.getAllRationCardItemsOnce()
+                val allProducts = dao.getAllProductsOnce().toMutableList()
+
+                if (legacyRationItems.isNotEmpty()) {
+                    val defaultSeedIds = MaryamRationCatalogData.defaultItems.associateBy { it.docId }
+                    for (legacy in legacyRationItems) {
+                        val aliasProdId = RATION_TO_PRODUCT_ID_ALIAS[legacy.id]
+                        val matchIdx = allProducts.indexOfFirst { p ->
+                            p.id == legacy.id ||
+                                (aliasProdId != null && p.id == aliasProdId) ||
+                                CatalogNameMatcher.productsRepresentSameItem(
+                                    firstId = legacy.id,
+                                    firstUrdu = legacy.nameUrdu,
+                                    firstEnglish = legacy.nameEnglish,
+                                    secondId = p.id,
+                                    secondUrdu = p.nameUrdu,
+                                    secondEnglish = p.nameEnglish
+                                )
                         }
+                        if (matchIdx >= 0) {
+                            val target = allProducts[matchIdx]
+                            val isCustomOrEdited = defaultSeedIds[legacy.id]?.price?.let {
+                                kotlin.math.abs(it - legacy.price) > 0.01
+                            } != false
+                            if (target.sellingPrice <= 0.0 && legacy.price > 0.0) {
+                                val updated = target.copy(
+                                    sellingPrice = legacy.price.coerceIn(0.0, 1_000_000.0),
+                                    autoPriceEnabled = if (isCustomOrEdited) false else target.autoPriceEnabled,
+                                    updatedAtMs = maxOf(target.updatedAtMs, legacy.updatedAtMs, now)
+                                )
+                                dao.upsertProduct(updated)
+                                allProducts[matchIdx] = updated
+                            }
+                            if (legacy.id != target.id) {
+                                idRemap[legacy.id] = target.id
+                            }
+                        } else {
+                            val inferredCategory = inferCategoryFromName(legacy.nameUrdu, legacy.nameEnglish).name
+                            val created = ProductEntity(
+                                id = legacy.id,
+                                nameUrdu = legacy.nameUrdu.trim().take(120),
+                                nameEnglish = legacy.nameEnglish.trim().ifBlank { legacy.nameUrdu.trim() }.take(120),
+                                category = inferredCategory,
+                                unit = legacy.unit.trim().ifBlank { "kg" }.take(30),
+                                costPrice = 0.0,
+                                sellingPrice = legacy.price.coerceIn(0.0, 1_000_000.0),
+                                marginPercent = 8.0,
+                                autoPriceEnabled = false,
+                                stockQty = 0.0,
+                                lowStockThreshold = 5.0,
+                                barcode = "",
+                                createdAtMs = legacy.createdAtMs.takeIf { it > 0L } ?: now,
+                                updatedAtMs = legacy.updatedAtMs.takeIf { it > 0L } ?: now
+                            )
+                            dao.upsertProduct(created)
+                            allProducts.add(created)
+                        }
+                        dao.deleteRationCardItemById(legacy.id)
                     }
-                    dao.getAllRationCardBillsOnce().forEach { bill ->
-                        OrderItemJsonSerializer.decode(bill.itemsJson).forEach { item ->
-                            if (item.productId.isNotBlank()) {
-                                add(item.productId)
-                                RATION_TO_PRODUCT_ID_ALIAS[item.productId]?.let { add(it) }
+                }
+
+                if (allProducts.size > 1) {
+                    val usedProductIds = buildSet {
+                        dao.getAllStockMovementsOnce().forEach { mv ->
+                            if (mv.productId.isNotBlank()) add(mv.productId)
+                        }
+                        dao.getAllOrdersOnce().forEach { ord ->
+                            OrderItemJsonSerializer.decode(ord.itemsJson).forEach { item ->
+                                if (item.productId.isNotBlank()) add(item.productId)
+                            }
+                        }
+                        dao.getAllRationCardBillsOnce().forEach { bill ->
+                            OrderItemJsonSerializer.decode(bill.itemsJson).forEach { item ->
+                                if (item.productId.isNotBlank()) {
+                                    add(item.productId)
+                                    RATION_TO_PRODUCT_ID_ALIAS[item.productId]?.let { add(it) }
+                                }
                             }
                         }
                     }
+
+                    fun richnessScore(p: ProductEntity): Int =
+                        (if (p.id in usedProductIds) 16 else 0) +
+                            (if (p.stockQty > 0.0) 8 else 0) +
+                            (if (p.sellingPrice > 0.0) 4 else 0) +
+                            (if (p.costPrice > 0.0) 2 else 0) +
+                            (if (p.barcode.isNotBlank()) 1 else 0)
+
+                    // Build connected duplicate components using BFS so transitive matches merge into 1 row
+                    val visited = BooleanArray(allProducts.size)
+                    val clusters = mutableListOf<List<ProductEntity>>()
+                    for (i in allProducts.indices) {
+                        if (visited[i]) continue
+                        visited[i] = true
+                        val queue = ArrayDeque<Int>()
+                        queue.add(i)
+                        val group = mutableListOf<ProductEntity>()
+                        while (queue.isNotEmpty()) {
+                            val idx = queue.removeFirst()
+                            val current = allProducts[idx]
+                            group.add(current)
+                            for (j in allProducts.indices) {
+                                if (visited[j]) continue
+                                val other = allProducts[j]
+                                if (CatalogNameMatcher.productsRepresentSameItem(
+                                        firstId = current.id,
+                                        firstUrdu = current.nameUrdu,
+                                        firstEnglish = current.nameEnglish,
+                                        secondId = other.id,
+                                        secondUrdu = other.nameUrdu,
+                                        secondEnglish = other.nameEnglish
+                                    )
+                                ) {
+                                    visited[j] = true
+                                    queue.add(j)
+                                }
+                            }
+                        }
+                        clusters.add(group)
+                    }
+
+                    for (group in clusters) {
+                        if (group.size <= 1) continue
+                        val sorted = group.sortedWith(
+                            compareByDescending<ProductEntity> { richnessScore(it) }
+                                .thenBy { if (it.id.startsWith("prod_")) 0 else if (it.id.startsWith("mn_")) 1 else 2 }
+                                .thenByDescending { it.updatedAtMs }
+                                .thenBy { it.createdAtMs }
+                        )
+                        var survivor = sorted.first()
+                        val initialSurvivor = survivor
+                        for (idx in 1 until sorted.size) {
+                            val duplicate = sorted[idx]
+                            survivor = mergeProductEntities(
+                                survivor = survivor,
+                                duplicate = duplicate,
+                                now = now,
+                                preferDuplicateValues = false
+                            )
+                            idRemap[duplicate.id] = survivor.id
+                            dao.deleteProductById(duplicate.id)
+                            dao.deleteRationCardItemById(duplicate.id)
+                            mergedCount++
+                        }
+                        if (survivor != initialSurvivor) {
+                            dao.upsertProduct(survivor)
+                        }
+                    }
                 }
 
-                fun isPopulatedOrUsed(p: ProductEntity): Boolean =
-                    p.stockQty > 0.0 || p.sellingPrice > 0.0 || p.costPrice > 0.0 || p.id in usedProductIds
-
-                fun richnessScore(p: ProductEntity): Int =
-                    (if (p.id in usedProductIds) 16 else 0) +
-                        (if (p.stockQty > 0.0) 8 else 0) +
-                        (if (p.sellingPrice > 0.0) 4 else 0) +
-                        (if (p.costPrice > 0.0) 2 else 0) +
-                        (if (p.barcode.isNotBlank()) 1 else 0)
-
-                val prioritized = all.sortedWith(
-                    compareByDescending<ProductEntity> { richnessScore(it) }
-                        .thenBy { if (it.id.startsWith("prod_")) 0 else if (it.id.startsWith("mn_")) 1 else 2 }
-                        .thenBy { it.createdAtMs }
-                )
-
-                val survivors = mutableListOf<ProductEntity>()
-                for (candidate in prioritized) {
-                    val existingIdx = survivors.indexOfFirst { s ->
-                        CatalogNameMatcher.namesRepresentSameItem(s.nameUrdu, candidate.nameUrdu) ||
-                            CatalogNameMatcher.namesRepresentSameItem(s.nameEnglish, candidate.nameEnglish) ||
-                            CatalogNameMatcher.namesRepresentSameItem(s.nameUrdu, candidate.nameEnglish) ||
-                            CatalogNameMatcher.namesRepresentSameItem(s.nameEnglish, candidate.nameUrdu)
-                    }
-                    if (existingIdx < 0) {
-                        survivors.add(candidate)
-                    } else {
-                        val survivor = survivors[existingIdx]
-                        // Protect populated or Stock/POS-referenced items: never auto-delete an item
-                        // that already has user data or transaction history!
-                        if (isPopulatedOrUsed(candidate)) {
-                            survivors.add(candidate)
-                            continue
-                        }
-                        val merged = survivor.copy(
-                            barcode = survivor.barcode.ifBlank { candidate.barcode },
-                            lowStockThreshold = maxOf(survivor.lowStockThreshold, candidate.lowStockThreshold),
-                            updatedAtMs = maxOf(survivor.updatedAtMs, candidate.updatedAtMs, now)
-                        )
-                        if (merged != survivor) {
-                            dao.upsertProduct(merged)
-                            survivors[existingIdx] = merged
-                        }
-                        dao.deleteProductById(candidate.id)
-                        dao.deleteRationCardItemById(candidate.id)
-                        removedCount++
-                    }
+                if (idRemap.isNotEmpty()) {
+                    reassignProductReferencesInTransaction(idRemap)
                 }
             }
-            Result.success(removedCount)
+
+            Result.success(CatalogMergeReport(mergedCount = mergedCount, idRemap = idRemap))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed to deduplicate unified catalog", e)
             Result.failure(e)
+        }
+    }
+
+    private fun mergeProductEntities(
+        survivor: ProductEntity,
+        duplicate: ProductEntity,
+        now: Long,
+        preferDuplicateValues: Boolean
+    ): ProductEntity {
+        val mergedStock = roundWeight((survivor.stockQty + duplicate.stockQty).coerceAtMost(1_000_000.0))
+
+        val mergedCost = when {
+            preferDuplicateValues && duplicate.costPrice > 0.0 -> duplicate.costPrice
+            survivor.costPrice > 0.0 && duplicate.costPrice > 0.0 ->
+                if (duplicate.updatedAtMs > survivor.updatedAtMs) duplicate.costPrice else survivor.costPrice
+            survivor.costPrice > 0.0 -> survivor.costPrice
+            else -> duplicate.costPrice
+        }
+
+        val useDuplicatePricing = when {
+            preferDuplicateValues && duplicate.sellingPrice > 0.0 -> true
+            survivor.sellingPrice <= 0.0 && duplicate.sellingPrice > 0.0 -> true
+            duplicate.sellingPrice <= 0.0 -> false
+            !duplicate.autoPriceEnabled && survivor.autoPriceEnabled -> true
+            duplicate.autoPriceEnabled == survivor.autoPriceEnabled && duplicate.updatedAtMs > survivor.updatedAtMs -> true
+            else -> false
+        }
+
+        val mergedSelling = if (useDuplicatePricing) duplicate.sellingPrice else survivor.sellingPrice
+        val mergedMargin = when {
+            useDuplicatePricing && duplicate.marginPercent > 0.0 -> duplicate.marginPercent
+            survivor.marginPercent > 0.0 -> survivor.marginPercent
+            else -> duplicate.marginPercent
+        }
+        val mergedAuto = if (useDuplicatePricing) duplicate.autoPriceEnabled else survivor.autoPriceEnabled
+
+        val mergedCategory = if (survivor.category == ProductCategory.OTHER.name && duplicate.category != ProductCategory.OTHER.name) {
+            duplicate.category
+        } else {
+            survivor.category
+        }
+
+        val mergedLowThreshold = if (preferDuplicateValues && duplicate.lowStockThreshold > 0.0) {
+            duplicate.lowStockThreshold
+        } else {
+            maxOf(survivor.lowStockThreshold, duplicate.lowStockThreshold)
+        }
+
+        val earliestCreated = listOf(survivor.createdAtMs, duplicate.createdAtMs)
+            .filter { it > 0L }
+            .minOrNull() ?: now
+
+        return survivor.copy(
+            nameUrdu = survivor.nameUrdu.ifBlank { duplicate.nameUrdu },
+            nameEnglish = survivor.nameEnglish.ifBlank { duplicate.nameEnglish },
+            category = mergedCategory,
+            unit = survivor.unit.ifBlank { duplicate.unit },
+            costPrice = mergedCost,
+            sellingPrice = mergedSelling,
+            marginPercent = mergedMargin,
+            autoPriceEnabled = mergedAuto,
+            stockQty = mergedStock,
+            lowStockThreshold = mergedLowThreshold,
+            barcode = survivor.barcode.ifBlank { duplicate.barcode },
+            createdAtMs = earliestCreated,
+            updatedAtMs = maxOf(survivor.updatedAtMs, duplicate.updatedAtMs, now)
+        )
+    }
+
+    private suspend fun reassignProductReferencesInTransaction(rawRemap: Map<String, String>) {
+        if (rawRemap.isEmpty()) return
+        // Flatten chains (a -> b -> c becomes a -> c)
+        val idRemap = rawRemap.mapValues { (_, initialTarget) ->
+            var cur = initialTarget
+            val seen = mutableSetOf<String>()
+            while (cur in rawRemap && seen.add(cur)) {
+                cur = rawRemap.getValue(cur)
+            }
+            cur
+        }.filter { (source, target) -> source.isNotBlank() && target.isNotBlank() && source != target }
+
+        if (idRemap.isEmpty()) return
+
+        for ((sourceId, targetId) in idRemap) {
+            dao.reassignStockMovementsProductId(sourceId, targetId)
+            dao.deleteRationCardItemById(sourceId)
+        }
+
+        val ordersToUpdate = dao.getAllOrdersOnce().mapNotNull { orderEntity ->
+            val items = OrderItemJsonSerializer.decode(orderEntity.itemsJson)
+            var changed = false
+            val remappedItems = items.map { item ->
+                val newTarget = idRemap[item.productId]
+                if (newTarget != null && newTarget != item.productId) {
+                    changed = true
+                    item.copy(productId = newTarget)
+                } else {
+                    item
+                }
+            }
+            if (changed) orderEntity.copy(itemsJson = OrderItemJsonSerializer.encode(remappedItems)) else null
+        }
+        if (ordersToUpdate.isNotEmpty()) {
+            dao.upsertOrders(ordersToUpdate)
+        }
+
+        val billsToUpdate = dao.getAllRationCardBillsOnce().mapNotNull { billEntity ->
+            val items = OrderItemJsonSerializer.decode(billEntity.itemsJson)
+            var changed = false
+            val remappedItems = items.map { item ->
+                val newTarget = idRemap[item.productId]
+                if (newTarget != null && newTarget != item.productId) {
+                    changed = true
+                    item.copy(productId = newTarget)
+                } else {
+                    item
+                }
+            }
+            if (changed) billEntity.copy(itemsJson = OrderItemJsonSerializer.encode(remappedItems)) else null
+        }
+        if (billsToUpdate.isNotEmpty()) {
+            dao.upsertRationCardBills(billsToUpdate)
         }
     }
 
@@ -417,7 +641,7 @@ class ShopRepository(
         stockQty: Double,
         lowStockThreshold: Double,
         barcode: String
-    ): Result<Unit> {
+    ): Result<CatalogSaveOutcome> {
         val cleanUrdu = nameUrdu.trim().take(120)
         if (cleanUrdu.isBlank()) return Result.failure(IllegalArgumentException("Product name required"))
         val cleanEng = nameEnglish.trim().ifBlank { cleanUrdu }.take(120)
@@ -436,53 +660,80 @@ class ShopRepository(
         return try {
             val now = System.currentTimeMillis()
             val id = existingId?.takeIf { it.isNotBlank() } ?: newId()
+            var outcome: CatalogSaveOutcome? = null
+
             localDb.withTransaction {
                 val allProducts = dao.getAllProductsOnce()
+                val existing = if (!existingId.isNullOrBlank()) allProducts.firstOrNull { it.id == id } else null
+                val incomingEntity = ProductEntity(
+                    id = id,
+                    nameUrdu = cleanUrdu,
+                    nameEnglish = cleanEng,
+                    category = category.name,
+                    unit = cleanUnit,
+                    costPrice = safeCost,
+                    sellingPrice = computedSelling,
+                    marginPercent = safeMargin,
+                    autoPriceEnabled = autoPriceEnabled,
+                    stockQty = safeStock,
+                    lowStockThreshold = safeLow,
+                    barcode = cleanBarcode,
+                    createdAtMs = existing?.createdAtMs ?: now,
+                    updatedAtMs = now
+                )
+
                 val duplicate = CatalogNameMatcher.findDuplicateProduct(
                     products = allProducts.map { it.toDomain() },
                     candidateUrdu = cleanUrdu,
                     candidateEnglish = cleanEng,
                     excludeId = id
-                )
-                if (duplicate != null) {
-                    val labelUr = duplicate.nameUrdu.ifBlank { duplicate.nameEnglish }
-                    val labelEn = duplicate.nameEnglish.ifBlank { duplicate.nameUrdu }
-                    throw DuplicateCatalogItemException(
-                        existingProductId = duplicate.id,
-                        existingNameUrdu = duplicate.nameUrdu,
-                        existingNameEnglish = duplicate.nameEnglish,
-                        messageUrdu = "یہ آئٹم پہلے سے موجود ہے: $labelUr (Rs. ${duplicate.sellingPrice.toLong()})",
-                        messageEnglish = "Item already exists: $labelEn (Rs. ${duplicate.sellingPrice.toLong()})"
-                    )
-                }
+                )?.let { dup -> allProducts.firstOrNull { it.id == dup.id } }
 
-                val existing = if (!existingId.isNullOrBlank()) allProducts.firstOrNull { it.id == id } else null
-                dao.upsertProduct(
-                    ProductEntity(
-                        id = id,
-                        nameUrdu = cleanUrdu,
-                        nameEnglish = cleanEng,
-                        category = category.name,
-                        unit = cleanUnit,
-                        costPrice = safeCost,
-                        sellingPrice = computedSelling,
-                        marginPercent = safeMargin,
-                        autoPriceEnabled = autoPriceEnabled,
-                        stockQty = safeStock,
-                        lowStockThreshold = safeLow,
-                        barcode = cleanBarcode,
-                        createdAtMs = existing?.createdAtMs ?: now,
-                        updatedAtMs = now
+                if (duplicate != null) {
+                    val merged = mergeProductEntities(
+                        survivor = duplicate,
+                        duplicate = incomingEntity,
+                        now = now,
+                        preferDuplicateValues = true
+                    ).let { combined ->
+                        if (existing == null && duplicate.stockQty <= 0.0 && duplicate.sellingPrice <= 0.0 && duplicate.costPrice <= 0.0) {
+                            combined.copy(
+                                nameUrdu = cleanUrdu.ifBlank { duplicate.nameUrdu },
+                                nameEnglish = cleanEng.ifBlank { duplicate.nameEnglish }
+                            )
+                        } else {
+                            combined
+                        }
+                    }
+                    dao.upsertProduct(merged)
+                    if (existing != null && existing.id != duplicate.id) {
+                        reassignProductReferencesInTransaction(mapOf(existing.id to duplicate.id))
+                        dao.deleteProductById(existing.id)
+                    }
+                    dao.deleteRationCardItemById(duplicate.id)
+                    dao.deleteRationCardItemById(id)
+                    PRODUCT_TO_RATION_ID_ALIASES[duplicate.id]?.forEach { dao.deleteRationCardItemById(it) }
+                    outcome = CatalogSaveOutcome(
+                        productId = duplicate.id,
+                        mergedIntoExisting = true,
+                        mergedNameUrdu = merged.nameUrdu,
+                        mergedNameEnglish = merged.nameEnglish
                     )
-                )
-                dao.deleteRationCardItemById(id)
-                PRODUCT_TO_RATION_ID_ALIASES[id]?.forEach { aliasId ->
-                    dao.deleteRationCardItemById(aliasId)
+                } else {
+                    dao.upsertProduct(incomingEntity)
+                    dao.deleteRationCardItemById(id)
+                    PRODUCT_TO_RATION_ID_ALIASES[id]?.forEach { aliasId ->
+                        dao.deleteRationCardItemById(aliasId)
+                    }
+                    outcome = CatalogSaveOutcome(
+                        productId = id,
+                        mergedIntoExisting = false,
+                        mergedNameUrdu = cleanUrdu,
+                        mergedNameEnglish = cleanEng
+                    )
                 }
             }
-            Result.success(Unit)
-        } catch (e: DuplicateCatalogItemException) {
-            Result.failure(e)
+            Result.success(outcome!!)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1483,7 +1734,7 @@ class ShopRepository(
         unit: String,
         price: Double,
         sortOrder: Int
-    ): Result<Unit> {
+    ): Result<CatalogSaveOutcome> {
         val cleanUrdu = nameUrdu.trim().take(120)
         if (cleanUrdu.isBlank()) return Result.failure(IllegalArgumentException("Item name required"))
         val cleanEng = nameEnglish.trim().ifBlank { cleanUrdu }.take(120)
@@ -1493,6 +1744,7 @@ class ShopRepository(
         val now = System.currentTimeMillis()
 
         return try {
+            var outcome: CatalogSaveOutcome? = null
             localDb.withTransaction {
                 val allProducts = dao.getAllProductsOnce()
                 val directExisting = if (!existingId.isNullOrBlank()) allProducts.firstOrNull { it.id == rawId } else null
@@ -1508,48 +1760,89 @@ class ShopRepository(
                     candidateUrdu = cleanUrdu,
                     candidateEnglish = cleanEng,
                     excludeId = targetId
-                )
+                )?.let { dup -> allProducts.firstOrNull { it.id == dup.id } }
+
                 if (duplicate != null) {
-                    val labelUr = duplicate.nameUrdu.ifBlank { duplicate.nameEnglish }
-                    val labelEn = duplicate.nameEnglish.ifBlank { duplicate.nameUrdu }
-                    throw DuplicateCatalogItemException(
-                        existingProductId = duplicate.id,
-                        existingNameUrdu = duplicate.nameUrdu,
-                        existingNameEnglish = duplicate.nameEnglish,
-                        messageUrdu = "یہ آئٹم پہلے سے موجود ہے: $labelUr (Rs. ${duplicate.sellingPrice.toLong()})",
-                        messageEnglish = "Item already exists: $labelEn (Rs. ${duplicate.sellingPrice.toLong()})"
+                    val incomingStock = existingProduct?.stockQty ?: 0.0
+                    val mergedStock = roundWeight((duplicate.stockQty + incomingStock).coerceAtMost(1_000_000.0))
+                    val mergedCost = when {
+                        duplicate.costPrice > 0.0 -> duplicate.costPrice
+                        else -> existingProduct?.costPrice ?: 0.0
+                    }
+                    val mergedSelling = if (safePrice > 0.0) safePrice else duplicate.sellingPrice
+                    val mergedAuto = if (safePrice > 0.0) false else duplicate.autoPriceEnabled
+                    val mergedUrdu = if (existingProduct == null && duplicate.stockQty <= 0.0 && duplicate.sellingPrice <= 0.0 && duplicate.costPrice <= 0.0) {
+                        cleanUrdu.ifBlank { duplicate.nameUrdu }
+                    } else {
+                        duplicate.nameUrdu
+                    }
+                    val mergedEng = if (existingProduct == null && duplicate.stockQty <= 0.0 && duplicate.sellingPrice <= 0.0 && duplicate.costPrice <= 0.0) {
+                        cleanEng.ifBlank { duplicate.nameEnglish }
+                    } else {
+                        duplicate.nameEnglish
+                    }
+                    dao.upsertProduct(
+                        duplicate.copy(
+                            nameUrdu = mergedUrdu,
+                            nameEnglish = mergedEng,
+                            unit = cleanUnit.ifBlank { duplicate.unit },
+                            costPrice = mergedCost,
+                            sellingPrice = mergedSelling,
+                            autoPriceEnabled = mergedAuto,
+                            stockQty = mergedStock,
+                            barcode = duplicate.barcode.ifBlank { existingProduct?.barcode ?: "" },
+                            updatedAtMs = now
+                        )
                     )
-                }
-
-                val categoryName = existingProduct?.category
-                    ?: inferCategoryFromName(cleanUrdu, cleanEng).name
-
-                dao.upsertProduct(
-                    ProductEntity(
-                        id = targetId,
-                        nameUrdu = cleanUrdu,
-                        nameEnglish = cleanEng,
-                        category = categoryName,
-                        unit = cleanUnit,
-                        costPrice = existingProduct?.costPrice ?: 0.0,
-                        sellingPrice = safePrice,
-                        marginPercent = existingProduct?.marginPercent ?: 8.0,
-                        autoPriceEnabled = false,
-                        stockQty = existingProduct?.stockQty ?: 0.0,
-                        lowStockThreshold = existingProduct?.lowStockThreshold ?: 5.0,
-                        barcode = existingProduct?.barcode ?: "",
-                        createdAtMs = existingProduct?.createdAtMs ?: now,
-                        updatedAtMs = now
-                    )
-                )
-                dao.deleteRationCardItemById(rawId)
-                if (targetId != rawId) {
+                    if (existingProduct != null && existingProduct.id != duplicate.id) {
+                        reassignProductReferencesInTransaction(mapOf(existingProduct.id to duplicate.id))
+                        dao.deleteProductById(existingProduct.id)
+                    }
+                    dao.deleteRationCardItemById(rawId)
                     dao.deleteRationCardItemById(targetId)
+                    dao.deleteRationCardItemById(duplicate.id)
+                    PRODUCT_TO_RATION_ID_ALIASES[duplicate.id]?.forEach { dao.deleteRationCardItemById(it) }
+                    outcome = CatalogSaveOutcome(
+                        productId = duplicate.id,
+                        mergedIntoExisting = true,
+                        mergedNameUrdu = mergedUrdu,
+                        mergedNameEnglish = mergedEng
+                    )
+                } else {
+                    val categoryName = existingProduct?.category
+                        ?: inferCategoryFromName(cleanUrdu, cleanEng).name
+
+                    dao.upsertProduct(
+                        ProductEntity(
+                            id = targetId,
+                            nameUrdu = cleanUrdu,
+                            nameEnglish = cleanEng,
+                            category = categoryName,
+                            unit = cleanUnit,
+                            costPrice = existingProduct?.costPrice ?: 0.0,
+                            sellingPrice = safePrice,
+                            marginPercent = existingProduct?.marginPercent ?: 8.0,
+                            autoPriceEnabled = false,
+                            stockQty = existingProduct?.stockQty ?: 0.0,
+                            lowStockThreshold = existingProduct?.lowStockThreshold ?: 5.0,
+                            barcode = existingProduct?.barcode ?: "",
+                            createdAtMs = existingProduct?.createdAtMs ?: now,
+                            updatedAtMs = now
+                        )
+                    )
+                    dao.deleteRationCardItemById(rawId)
+                    if (targetId != rawId) {
+                        dao.deleteRationCardItemById(targetId)
+                    }
+                    outcome = CatalogSaveOutcome(
+                        productId = targetId,
+                        mergedIntoExisting = false,
+                        mergedNameUrdu = cleanUrdu,
+                        mergedNameEnglish = cleanEng
+                    )
                 }
             }
-            Result.success(Unit)
-        } catch (e: DuplicateCatalogItemException) {
-            Result.failure(e)
+            Result.success(outcome!!)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2251,6 +2544,7 @@ class ShopRepository(
         val result = cloudBackupService.restoreCloudToLocal(localDb)
         if (result.isSuccess) {
             seedMaryamRationItemsIfEmpty(seedDefaultItemsIfNeeded = false)
+            deduplicateUnifiedCatalogWithReport()
         }
         return result
     }

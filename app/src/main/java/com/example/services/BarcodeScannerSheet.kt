@@ -97,8 +97,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.data.ShopSettings
 import com.example.i18n.AppLanguage
+import com.example.i18n.formatLtrCode
 import com.example.i18n.formatPkr
 import com.example.i18n.pick
+import com.example.ui.components.LtrCodeText
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.SaffronSecondary
@@ -977,7 +979,7 @@ fun QrScanAndPaymentDialog(
                                             Text(language.pick("دوبارہ", "Again"), style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
-                                    Text(
+                                    LtrCodeText(
                                         text = parsed.accountOrIban.ifBlank { parsed.rawValue },
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = FontWeight.SemiBold
@@ -992,7 +994,7 @@ fun QrScanAndPaymentDialog(
                                     }
                                     if (parsed.cnic.isNotBlank()) {
                                         Text(
-                                            text = "${language.pick("شناختی کارڈ", "CNIC")}: ${parsed.cnic}",
+                                            text = "${language.pick("شناختی کارڈ", "CNIC")}: ${formatLtrCode(parsed.cnic)}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -1014,7 +1016,7 @@ fun QrScanAndPaymentDialog(
                                             onClick = {
                                                 val toCopy = parsed.accountOrIban.ifBlank { parsed.rawValue }
                                                 clipboard.setText(AnnotatedString(toCopy))
-                                                onShowMessage(language.pick("کاپی ہو گیا: $toCopy", "Copied: $toCopy"))
+                                                onShowMessage(language.pick("کاپی ہو گیا: ${formatLtrCode(toCopy)}", "Copied: $toCopy"))
                                             },
                                             modifier = Modifier.weight(1f)
                                         ) {

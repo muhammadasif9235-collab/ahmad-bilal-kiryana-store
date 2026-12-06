@@ -122,6 +122,9 @@ interface ShopDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertStockMovements(entities: List<StockMovementEntity>)
 
+    @Query("UPDATE stock_movements SET productId = :targetId WHERE productId = :sourceId")
+    suspend fun reassignStockMovementsProductId(sourceId: String, targetId: String)
+
     // --- RATION DONATIONS ---
     @Query("SELECT * FROM ration_donations ORDER BY createdAtMs DESC")
     fun observeDonations(): Flow<List<RationDonationEntity>>

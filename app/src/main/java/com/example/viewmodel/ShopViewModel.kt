@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.BusinessType
 import com.example.data.CartItem
+import com.example.data.CatalogNameMatcher
 import com.example.data.Customer
 import com.example.data.DailyCashEntry
 import com.example.data.DailyCashType
@@ -38,6 +39,7 @@ import com.example.data.Wholesaler
 import com.example.data.WholesalerEntryType
 import com.example.data.WholesalerLedgerEntry
 import com.example.i18n.AppLanguage
+import com.example.i18n.formatLtrCode
 import com.example.i18n.pick
 import com.example.services.BluetoothPrinterManager
 import com.example.services.NetworkMonitor
@@ -249,7 +251,18 @@ class ShopViewModel(
             }.getOrDefault(false)
             repository.seedGujratCatalogIfEmpty(seedMissingDefaults = !alreadyMigrated)
             repository.seedMaryamRationItemsIfEmpty(seedDefaultItemsIfNeeded = !alreadyMigrated)
-            repository.deduplicateUnifiedCatalog()
+            val mergeReport = repository.deduplicateUnifiedCatalogWithReport().getOrNull()
+            if (mergeReport != null) {
+                if (mergeReport.idRemap.isNotEmpty()) {
+                    remapDraftProductIds(mergeReport.idRemap)
+                }
+                if (mergeReport.mergedCount > 0) {
+                    showMessage(
+                        "${mergeReport.mergedCount} ڈپلیکیٹ آئٹمز خودکار ایک آئٹم میں مرج ہو گئے",
+                        "Auto-merged ${mergeReport.mergedCount} duplicate items"
+                    )
+                }
+            }
             if (!alreadyMigrated) {
                 runCatching { preferences.markUnifiedCatalogMigrated() }
             }
@@ -282,6 +295,51 @@ class ShopViewModel(
             draftStorage?.saveRegularDraft(draft)
         } else {
             draftStorage?.clearRegularDraft()
+        }
+    }
+
+    private fun remapDraftProductIds(idRemap: Map<String, String>) {
+        if (idRemap.isEmpty()) return
+        if (_cartItems.value.any { it.product.id in idRemap }) {
+            _cartItems.update { current ->
+                val mergedById = linkedMapOf<String, CartItem>()
+                for (ci in current) {
+                    val targetId = idRemap[ci.product.id] ?: ci.product.id
+                    val normalized = if (targetId != ci.product.id) {
+                        ci.copy(product = ci.product.copy(id = targetId))
+                    } else {
+                        ci
+                    }
+                    val existing = mergedById[targetId]
+                    mergedById[targetId] = if (existing == null) {
+                        normalized
+                    } else {
+                        existing.copy(quantity = existing.quantity + normalized.quantity)
+                    }
+                }
+                mergedById.values.toList()
+            }
+            persistRegularDraftNow()
+        }
+        if (_rationDraft.value.cartItems.any { it.item.id in idRemap }) {
+            updateRationDraft { current ->
+                val mergedById = linkedMapOf<String, RationCartItem>()
+                for (ci in current.cartItems) {
+                    val targetId = idRemap[ci.item.id] ?: ci.item.id
+                    val normalized = if (targetId != ci.item.id) {
+                        ci.copy(item = ci.item.copy(id = targetId))
+                    } else {
+                        ci
+                    }
+                    val existing = mergedById[targetId]
+                    mergedById[targetId] = if (existing == null) {
+                        normalized
+                    } else {
+                        existing.copy(quantity = existing.quantity + normalized.quantity)
+                    }
+                }
+                current.copy(cartItems = mergedById.values.toList())
+            }
         }
     }
 
@@ -692,11 +750,18 @@ class ShopViewModel(
                 stockQty, lowStockThreshold, barcode
             )
             _isBusy.value = false
-            result.onSuccess {
-                showMessage(
-                    "آئٹم اسٹاک اور POS دونوں میں محفوظ ہو گیا",
-                    "Item saved & synced to Stock and POS"
-                )
+            result.onSuccess { outcome ->
+                if (outcome.mergedIntoExisting) {
+                    showMessage(
+                        "آئٹم «${outcome.mergedNameUrdu}» میں خودکار مرج ہو گیا (اسٹاک و ریٹ محفوظ)",
+                        "Auto-merged into existing item \"${outcome.mergedNameEnglish}\""
+                    )
+                } else {
+                    showMessage(
+                        "آئٹم اسٹاک اور POS دونوں میں محفوظ ہو گیا",
+                        "Item saved & synced to Stock and POS"
+                    )
+                }
             }.onFailure { err ->
                 if (err is DuplicateCatalogItemException) {
                     _statusBanner.value = err.localizedMessageFor(settings.value.language)
@@ -720,24 +785,28 @@ class ShopViewModel(
     fun cleanEmptyDuplicates() {
         viewModelScope.launch {
             _isBusy.value = true
-            val result = repository.deduplicateUnifiedCatalog()
+            val result = repository.deduplicateUnifiedCatalogWithReport()
             _isBusy.value = false
-            result.onSuccess { count ->
+            result.onSuccess { report ->
+                if (report.idRemap.isNotEmpty()) {
+                    remapDraftProductIds(report.idRemap)
+                }
+                val count = report.mergedCount
                 if (count > 0) {
                     showMessage(
-                        "$count خالی ڈپلیکیٹ آئٹمز حذف ہو گئے (اسٹاک/POS والے تمام آئٹمز محفوظ ہیں)",
-                        "Removed $count empty duplicate items (all stocked/POS items kept safe)"
+                        "$count ڈپلیکیٹ آئٹمز محفوظ طریقے سے ایک آئٹم میں مرج ہو گئے",
+                        "Safely merged $count duplicate items"
                     )
                 } else {
                     showMessage(
-                        "کوئی خالی ڈپلیکیٹ آئٹم موجود نہیں ملا",
-                        "No empty duplicate items found"
+                        "کوئی ڈپلیکیٹ آئٹم موجود نہیں ملا",
+                        "No duplicate items found"
                     )
                 }
             }.onFailure { err ->
                 showMessage(
-                    "ڈپلیکیٹس صاف نہ ہو سکے: ${err.localizedMessage}",
-                    "Cleanup failed: ${err.localizedMessage}"
+                    "ڈپلیکیٹس مرج نہ ہو سکے: ${err.localizedMessage}",
+                    "Merge failed: ${err.localizedMessage}"
                 )
             }
         }
@@ -1152,9 +1221,10 @@ class ShopViewModel(
         }
 
         val namePart = if (resolvedName.isNotBlank()) " — $resolvedName" else ""
+        val rawCardDisplay = card.suggestedCardNumber.ifBlank { card.uidHex }
         showMessage(
-            "POS کارڈ اسکین ہو گیا! (${card.suggestedCardNumber.ifBlank { card.uidHex }})$namePart",
-            "POS Card scanned! (${card.suggestedCardNumber.ifBlank { card.uidHex }})$namePart"
+            "POS کارڈ اسکین ہو گیا! (${formatLtrCode(rawCardDisplay)})$namePart",
+            "POS Card scanned! ($rawCardDisplay)$namePart"
         )
     }
 
@@ -1178,11 +1248,18 @@ class ShopViewModel(
             _isBusy.value = true
             val result = repository.saveRationCardItem(existingId, nameUrdu, nameEnglish, unit, price, sortOrder)
             _isBusy.value = false
-            result.onSuccess {
-                showMessage(
-                    "آئٹم POS اور اسٹاک دونوں میں محفوظ ہو گیا",
-                    "Item saved & synced to POS and Stock"
-                )
+            result.onSuccess { outcome ->
+                if (outcome.mergedIntoExisting) {
+                    showMessage(
+                        "آئٹم «${outcome.mergedNameUrdu}» میں خودکار مرج ہو گیا (POS اور اسٹاک ایک)",
+                        "Auto-merged into existing item \"${outcome.mergedNameEnglish}\""
+                    )
+                } else {
+                    showMessage(
+                        "آئٹم POS اور اسٹاک دونوں میں محفوظ ہو گیا",
+                        "Item saved & synced to POS and Stock"
+                    )
+                }
             }.onFailure { err ->
                 if (err is DuplicateCatalogItemException) {
                     _statusBanner.value = err.localizedMessageFor(settings.value.language)
@@ -1243,7 +1320,7 @@ class ShopViewModel(
                 onSuccessClear()
                 _activeRationCardReceipt.value = bill
                 showMessage(
-                    "POS کارڈ بل محفوظ ہو گیا (#${bill.billNumber})",
+                    "POS کارڈ بل محفوظ ہو گیا (#${formatLtrCode(bill.billNumber)})",
                     "POS Card bill saved (#${bill.billNumber})"
                 )
             }.onFailure { err ->
@@ -1282,7 +1359,7 @@ class ShopViewModel(
                 _activeRationCardReceipt.value = updatedBill
                 onUpdated(updatedBill)
                 showMessage(
-                    "راشن کارڈ بل #${updatedBill.billNumber} اپڈیٹ ہو گیا!",
+                    "راشن کارڈ بل #${formatLtrCode(updatedBill.billNumber)} اپڈیٹ ہو گیا!",
                     "Ration card bill #${updatedBill.billNumber} updated!"
                 )
             }.onFailure { err ->
@@ -1338,7 +1415,7 @@ class ShopViewModel(
                 }
                 onUpdated(updated)
                 showMessage(
-                    "POS بل #${updated.billNumber} اپڈیٹ ہو گیا",
+                    "POS بل #${formatLtrCode(updated.billNumber)} اپڈیٹ ہو گیا",
                     "POS Bill #${updated.billNumber} updated"
                 )
             }.onFailure { err ->
@@ -1779,16 +1856,17 @@ class ShopViewModel(
                 updatedAt = prod.updatedAt
             )
         }
-        val existingIds = productItems.map { it.id }.toSet()
-        val existingUrdu = productItems.map { it.nameUrdu.trim().lowercase(Locale.US) }.toSet()
-        val existingEng = productItems.map { it.nameEnglish.trim().lowercase(Locale.US) }.toSet()
-
         val unmatchedLegacy = legacyRationItems.filter { legacy ->
-            val aliasProdId = ShopRepository.RATION_TO_PRODUCT_ID_ALIAS[legacy.id]
-            legacy.id !in existingIds &&
-                (aliasProdId == null || aliasProdId !in existingIds) &&
-                legacy.nameUrdu.trim().lowercase(Locale.US) !in existingUrdu &&
-                legacy.nameEnglish.trim().lowercase(Locale.US) !in existingEng
+            productItems.none { prod ->
+                CatalogNameMatcher.productsRepresentSameItem(
+                    firstId = legacy.id,
+                    firstUrdu = legacy.nameUrdu,
+                    firstEnglish = legacy.nameEnglish,
+                    secondId = prod.id,
+                    secondUrdu = prod.nameUrdu,
+                    secondEnglish = prod.nameEnglish
+                )
+            }
         }
 
         fun priorityGroup(item: RationCardItem): Int {

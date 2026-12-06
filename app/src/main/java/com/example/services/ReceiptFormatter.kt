@@ -8,6 +8,7 @@ import com.example.data.Order
 import com.example.data.Product
 import com.example.data.RationCardBill
 import com.example.i18n.AppLanguage
+import com.example.i18n.formatLtrCode
 import com.example.i18n.formatPkr
 import com.example.i18n.formatQty
 import com.example.i18n.label
@@ -297,10 +298,11 @@ object ReceiptFormatter {
             sb.appendLine("  مریم نواز راشن کارڈ رسید")
             if (shopPhone.isNotBlank()) sb.appendLine("  فون: $shopPhone")
             sb.appendLine("============================")
-            sb.appendLine("رسید نمبر: ${bill.billNumber}")
-            sb.appendLine("تاریخ: $dateStr")
+            sb.appendLine("رسید نمبر: ${formatLtrCode(bill.billNumber)}")
+            sb.appendLine("تاریخ: ${formatLtrCode(dateStr)}")
             sb.appendLine("صارف: ${bill.beneficiaryName}")
-            if (bill.cardNumber.isNotBlank()) sb.appendLine("کارڈ نمبر: ${bill.cardNumber}")
+            if (bill.cnic.isNotBlank()) sb.appendLine("شناختی کارڈ: ${formatLtrCode(bill.cnic)}")
+            if (bill.cardNumber.isNotBlank()) sb.appendLine("کارڈ نمبر: ${formatLtrCode(bill.cardNumber)}")
             sb.appendLine("----------------------------")
             bill.items.forEachIndexed { idx, item ->
                 sb.appendLine("${idx + 1}. ${item.nameUrdu} (${formatQty(item.quantity)} ${unitLabel(item.unit, AppLanguage.URDU)}) x ${item.unitPrice.toLong()} = ${formatPkr(item.lineTotal, AppLanguage.URDU)}")
@@ -317,6 +319,8 @@ object ReceiptFormatter {
             sb.appendLine("Receipt #: ${bill.billNumber}")
             sb.appendLine("Date: $dateStr")
             sb.appendLine("Beneficiary: ${bill.beneficiaryName}")
+            if (bill.cnic.isNotBlank()) sb.appendLine("CNIC: ${bill.cnic}")
+            if (bill.cardNumber.isNotBlank()) sb.appendLine("Card #: ${bill.cardNumber}")
             bill.items.forEachIndexed { idx, item ->
                 sb.appendLine("${idx + 1}. ${item.nameEnglish} (${formatQty(item.quantity)}) = ${formatPkr(item.lineTotal, AppLanguage.ENGLISH)}")
             }
@@ -351,8 +355,10 @@ object ReceiptFormatter {
                         <div style="font-size:12px;color:#fff;margin-top:4px;">${if (isUrdu) "مریم نواز راشن کارڈ رسید" else "Maryam Nawaz Ration Card Receipt"}</div>
                     </div>
                     <div style="padding:10px 14px;font-size:13px;background:#ECFDF5;">
-                        <div><strong>${if (isUrdu) "رسید نمبر" else "Receipt #"}:</strong> ${escapeHtml(bill.billNumber)} | <strong>${if (isUrdu) "تاریخ" else "Date"}:</strong> ${escapeHtml(dateStr)}</div>
+                        <div><strong>${if (isUrdu) "رسید نمبر" else "Receipt #"}:</strong> <span dir="ltr" style="unicode-bidi:isolate;">${escapeHtml(bill.billNumber)}</span> | <strong>${if (isUrdu) "تاریخ" else "Date"}:</strong> <span dir="ltr" style="unicode-bidi:isolate;">${escapeHtml(dateStr)}</span></div>
                         <div style="margin-top:4px;"><strong>${if (isUrdu) "نام خریدار / صارف" else "Beneficiary"}:</strong> ${escapeHtml(bill.beneficiaryName)}</div>
+                        ${if (bill.cardNumber.isNotBlank()) "<div style=\"margin-top:4px;\"><strong>${if (isUrdu) "کارڈ نمبر" else "Card #"}:</strong> <span dir=\"ltr\" style=\"unicode-bidi:isolate;\">${escapeHtml(bill.cardNumber)}</span></div>" else ""}
+                        ${if (bill.cnic.isNotBlank()) "<div style=\"margin-top:4px;\"><strong>${if (isUrdu) "شناختی کارڈ" else "CNIC"}:</strong> <span dir=\"ltr\" style=\"unicode-bidi:isolate;\">${escapeHtml(bill.cnic)}</span></div>" else ""}
                     </div>
                     <table style="width:100%;border-collapse:collapse;font-size:13px;">
                         <thead><tr style="background:#065F46;color:#FDE68A;"><th style="padding:7px;border:1px solid #043927;">${if (isUrdu) "نمبر شمار" else "Sr#"}</th><th style="padding:7px;border:1px solid #043927;text-align:start;">${if (isUrdu) "تعداد" else "Qty"}</th><th style="padding:7px;border:1px solid #043927;text-align:start;">${if (isUrdu) "تفصیل اشیاء" else "Items"}</th><th style="padding:7px;border:1px solid #043927;">${if (isUrdu) "نرخ" else "Rate"}</th><th style="padding:7px;border:1px solid #043927;">${if (isUrdu) "روپے" else "Amount"}</th></tr></thead>

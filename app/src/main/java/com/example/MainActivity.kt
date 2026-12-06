@@ -388,12 +388,15 @@ fun KiryanaShopApp(
                 isOnline = isOnline
             )
 
+            val savedCustomPhotoPath = remember(showEntrySplash, isAppUnlocked) {
+                getSavedShopPhotoPath(context)
+            }
             when {
                 ShopSecurityVault.isAppLockEnabled(context) && !isAppUnlocked -> {
                     FingerprintAppLockScreen(
                         language = language,
                         shopTitle = language.pick(settings.storeNameUrdu, settings.storeNameEnglish),
-                        customPhotoPath = getSavedShopPhotoPath(context),
+                        customPhotoPath = savedCustomPhotoPath,
                         onUnlocked = {
                             isAppUnlocked = true
                             showEntrySplash = false
@@ -403,8 +406,12 @@ fun KiryanaShopApp(
 
                 showEntrySplash -> {
                     AuthScreen(
-                        customPhotoPath = getSavedShopPhotoPath(context),
-                        onContinue = { showEntrySplash = false }
+                        customPhotoPath = savedCustomPhotoPath,
+                        onContinue = {
+                            if (showEntrySplash) {
+                                showEntrySplash = false
+                            }
+                        }
                     )
                 }
 

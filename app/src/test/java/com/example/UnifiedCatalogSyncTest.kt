@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.CatalogNameMatcher
-import com.example.data.DuplicateCatalogItemException
 import com.example.data.MaryamRationCatalogData
 import com.example.data.ProductCategory
 import com.example.data.RationCardItem
@@ -192,14 +191,23 @@ class UnifiedCatalogSyncTest {
     }
 
     @Test
-    fun wordOrderDuplicateNames_areRejectedAcrossStockAndPosButDifferentSizesAllowed() = runTest {
-        // Matcher logic sanity checks
+    fun wordOrderAndAutoSeedDuplicates_autoMergeWithoutCreatingSecondRowAndKeepSizesSeparate() = runTest {
+        val dao = db.shopDao()
+
+        // Matcher logic sanity checks across Urdu permutations & unitary 1kg/1L suffixes
         assertTrue(CatalogNameMatcher.namesRepresentSameItem("چاول ادواڑ", "ادواڑ چاول"))
         assertTrue(CatalogNameMatcher.namesRepresentSameItem("لوکل آئل", "آئل لوکل"))
+        assertTrue(CatalogNameMatcher.namesRepresentSameItem("لوکل آئل (1 لیٹر)", "آئل لوکل"))
+        assertTrue(CatalogNameMatcher.namesRepresentSameItem("لوکل بناسپتی گھی (1 کلو)", "گھی لوکل"))
+        assertTrue(CatalogNameMatcher.namesRepresentSameItem("آئل اور چاول", "چاول اور آئل"))
+        assertTrue(CatalogNameMatcher.namesRepresentSameItem("آئل اور چاول", "چاول آئل"))
         assertFalse(CatalogNameMatcher.namesRepresentSameItem("گندم کا آٹا 10 کلو", "گندم کا آٹا 20 کلو"))
+        assertFalse(CatalogNameMatcher.namesRepresentSameItem("سفید چنا کابلی", "کالا چنا دیسی"))
+        assertFalse(CatalogNameMatcher.namesRepresentSameItem("دیسی گھی", "بناسپتی گھی (1 کلو پیک)"))
+        assertFalse(CatalogNameMatcher.namesRepresentSameItem("پیپسی بوتل (1 لیٹر)", "پیپسی بوتل (1.5 لیٹر)"))
 
-        // Save "ادواڑ چاول" in Stock
-        repository.saveProduct(
+        // Save "ادواڑ چاول" in Stock (15 kg @ Rs. 180)
+        val firstSave = repository.saveProduct(
             existingId = null,
             nameUrdu = "ادواڑ چاول",
             nameEnglish = "Adwar Rice",
@@ -213,9 +221,10 @@ class UnifiedCatalogSyncTest {
             lowStockThreshold = 5.0,
             barcode = ""
         ).getOrThrow()
+        assertFalse(firstSave.mergedIntoExisting)
 
-        // Trying to add reversed word-order "چاول ادواڑ" from Stock fails with DuplicateCatalogItemException
-        val stockDup = repository.saveProduct(
+        // Adding reversed word-order "چاول ادواڑ" (+5 kg @ Rs. 185) auto-merges into the existing row
+        val stockMerge = repository.saveProduct(
             existingId = null,
             nameUrdu = "چاول ادواڑ",
             nameEnglish = "",
@@ -228,24 +237,32 @@ class UnifiedCatalogSyncTest {
             stockQty = 5.0,
             lowStockThreshold = 5.0,
             barcode = ""
-        )
-        assertTrue(stockDup.isFailure)
-        assertTrue(stockDup.exceptionOrNull() is DuplicateCatalogItemException)
+        ).getOrThrow()
+        assertTrue(stockMerge.mergedIntoExisting)
+        assertEquals(firstSave.productId, stockMerge.productId)
 
-        // Trying to add reversed word-order from POS side also fails with DuplicateCatalogItemException
-        val posDup = repository.saveRationCardItem(
+        val mergedRice = dao.getProductById(firstSave.productId)!!
+        assertEquals(20.0, mergedRice.stockQty, 0.01)
+        assertEquals(185.0, mergedRice.sellingPrice, 0.01)
+        assertEquals(1, dao.getAllProductsOnce().size)
+
+        // Adding from POS side with reversed word order also auto-merges without creating a 2nd row
+        val posMerge = repository.saveRationCardItem(
             existingId = null,
             nameUrdu = "چاول ادواڑ",
             nameEnglish = "Rice Adwar",
             unit = "kg",
             price = 190.0,
             sortOrder = 50
-        )
-        assertTrue(posDup.isFailure)
-        assertTrue(posDup.exceptionOrNull() is DuplicateCatalogItemException)
+        ).getOrThrow()
+        assertTrue(posMerge.mergedIntoExisting)
+        assertEquals(firstSave.productId, posMerge.productId)
+        assertEquals(190.0, dao.getProductById(firstSave.productId)!!.sellingPrice, 0.01)
+        assertEquals(20.0, dao.getProductById(firstSave.productId)!!.stockQty, 0.01)
+        assertEquals(1, dao.getAllProductsOnce().size)
 
-        // Save "لوکل آئل" from POS and verify "آئل لوکل" is blocked on Stock
-        repository.saveRationCardItem(
+        // Save "لوکل آئل" from POS and add "آئل لوکل" from Stock -> merges into 1 row
+        val oilPos = repository.saveRationCardItem(
             existingId = null,
             nameUrdu = "لوکل آئل",
             nameEnglish = "Local Oil",
@@ -254,7 +271,7 @@ class UnifiedCatalogSyncTest {
             sortOrder = 51
         ).getOrThrow()
 
-        val oilDup = repository.saveProduct(
+        val oilStockMerge = repository.saveProduct(
             existingId = null,
             nameUrdu = "آئل لوکل",
             nameEnglish = "Oil Local",
@@ -267,11 +284,14 @@ class UnifiedCatalogSyncTest {
             stockQty = 10.0,
             lowStockThreshold = 3.0,
             barcode = ""
-        )
-        assertTrue(oilDup.isFailure)
-        assertTrue(oilDup.exceptionOrNull() is DuplicateCatalogItemException)
+        ).getOrThrow()
+        assertTrue(oilStockMerge.mergedIntoExisting)
+        assertEquals(oilPos.productId, oilStockMerge.productId)
+        assertEquals(10.0, dao.getProductById(oilPos.productId)!!.stockQty, 0.01)
+        assertEquals(540.0, dao.getProductById(oilPos.productId)!!.sellingPrice, 0.01)
+        assertEquals(2, dao.getAllProductsOnce().size)
 
-        // Different pack sizes remain allowed
+        // Different pack sizes remain distinct rows
         repository.saveProduct(
             existingId = null,
             nameUrdu = "گندم کا آٹا 10 کلو",
@@ -301,15 +321,16 @@ class UnifiedCatalogSyncTest {
             lowStockThreshold = 2.0,
             barcode = ""
         ).getOrThrow()
+        assertEquals(4, dao.getAllProductsOnce().size)
     }
 
     @Test
-    fun deduplicateUnifiedCatalog_keepsPopulatedOrPosUsedItemsAndDeletesOnlyEmptyDuplicates() = runTest {
+    fun deduplicateUnifiedCatalog_mergesBothEmptyAndPopulatedDuplicatesAndRemapsAllReferences() = runTest {
         val dao = db.shopDao()
         val now = System.currentTimeMillis()
-        // Case 1: User already stocked & priced custom "چاول ادواڑ", while seeded "prod_adwar_rice" is EMPTY
         dao.upsertProducts(
             listOf(
+                // Case 1: Empty seeded item + populated custom duplicate
                 ProductEntity(
                     id = "prod_adwar_rice",
                     nameUrdu = "ادواڑ چاول",
@@ -342,7 +363,7 @@ class UnifiedCatalogSyncTest {
                     createdAtMs = now + 100,
                     updatedAtMs = now + 100
                 ),
-                // Case 2: Both duplicates have user data -> neither is silently deleted
+                // Case 2: Populated older-version duplicate pair ("لوکل آئل" vs "آئل لوکل")
                 ProductEntity(
                     id = "populated_oil_1",
                     nameUrdu = "لوکل آئل",
@@ -374,33 +395,207 @@ class UnifiedCatalogSyncTest {
                     barcode = "",
                     createdAtMs = now + 300,
                     updatedAtMs = now + 300
+                ),
+                // Case 3: Seeded Local Ghee + custom "گھی لوکل"
+                ProductEntity(
+                    id = "prod_local_ghee_1kg",
+                    nameUrdu = "لوکل بناسپتی گھی (1 کلو)",
+                    nameEnglish = "Local Banaspati Ghee 1kg",
+                    category = ProductCategory.GHEE_OIL.name,
+                    unit = "pack",
+                    costPrice = 515.0,
+                    sellingPrice = 545.0,
+                    marginPercent = 6.0,
+                    autoPriceEnabled = true,
+                    stockQty = 4.0,
+                    lowStockThreshold = 3.0,
+                    barcode = "8961002000155",
+                    createdAtMs = now + 400,
+                    updatedAtMs = now + 400
+                ),
+                ProductEntity(
+                    id = "custom_ghee_local",
+                    nameUrdu = "گھی لوکل",
+                    nameEnglish = "Ghee Local",
+                    category = ProductCategory.GHEE_OIL.name,
+                    unit = "kg",
+                    costPrice = 510.0,
+                    sellingPrice = 535.0,
+                    marginPercent = 6.0,
+                    autoPriceEnabled = false,
+                    stockQty = 3.0,
+                    lowStockThreshold = 2.0,
+                    barcode = "",
+                    createdAtMs = now + 500,
+                    updatedAtMs = now + 500
+                ),
+                // Case 4: "آئل اور چاول" vs "چاول اور آئل"
+                ProductEntity(
+                    id = "combo_oil_rice_1",
+                    nameUrdu = "آئل اور چاول",
+                    nameEnglish = "Oil and Rice",
+                    category = ProductCategory.OTHER.name,
+                    unit = "pack",
+                    costPrice = 650.0,
+                    sellingPrice = 700.0,
+                    marginPercent = 8.0,
+                    autoPriceEnabled = false,
+                    stockQty = 2.0,
+                    lowStockThreshold = 1.0,
+                    barcode = "",
+                    createdAtMs = now + 600,
+                    updatedAtMs = now + 600
+                ),
+                ProductEntity(
+                    id = "combo_oil_rice_2",
+                    nameUrdu = "چاول اور آئل",
+                    nameEnglish = "Rice and Oil",
+                    category = ProductCategory.OTHER.name,
+                    unit = "pack",
+                    costPrice = 660.0,
+                    sellingPrice = 720.0,
+                    marginPercent = 8.0,
+                    autoPriceEnabled = false,
+                    stockQty = 6.0,
+                    lowStockThreshold = 1.0,
+                    barcode = "",
+                    createdAtMs = now + 700,
+                    updatedAtMs = now + 700
                 )
             )
         )
 
-        val merged = repository.deduplicateUnifiedCatalog().getOrThrow()
-        assertEquals(1, merged)
+        // Add stock movement, order, and ration bill pointing to populated_oil_1 so populated_oil_2 must remap into populated_oil_1 (or vice versa cleanly)
+        dao.insertStockMovement(
+            com.example.data.local.StockMovementEntity(
+                id = "mv_oil_2",
+                productId = "populated_oil_2",
+                productNameUrdu = "آئل لوکل",
+                productNameEnglish = "Oil Local",
+                movementType = "STOCK_IN",
+                quantity = 8.0,
+                unitCost = 520.0,
+                unitPrice = 550.0,
+                profitDelta = 0.0,
+                note = "Legacy stock",
+                createdAtMs = now
+            )
+        )
+        dao.upsertOrder(
+            com.example.data.local.OrderEntity(
+                id = "ord_oil_1",
+                billNumber = "AB-001",
+                customerId = "",
+                customerName = "Walk-in",
+                status = "COMPLETED",
+                paymentMethod = "CASH",
+                subtotal = 540.0,
+                discount = 0.0,
+                totalAmount = 540.0,
+                paidAmount = 540.0,
+                remainingUdhar = 0.0,
+                totalCost = 510.0,
+                profitAmount = 30.0,
+                itemsJson = com.example.data.local.OrderItemJsonSerializer.encode(
+                    listOf(com.example.data.OrderItem(productId = "populated_oil_1", nameUrdu = "لوکل آئل", quantity = 1.0, unitPrice = 540.0, lineTotal = 540.0))
+                ),
+                note = "",
+                createdAtMs = now,
+                updatedAtMs = now
+            )
+        )
+        dao.insertRationCardBill(
+            com.example.data.local.RationCardBillEntity(
+                id = "bill_ghee_custom",
+                billNumber = "POS-001",
+                cardUid = "",
+                cardNumber = "6221-1",
+                beneficiaryName = "Test",
+                cnic = "",
+                phone = "",
+                monthKey = "2026-12",
+                subsidyLimit = 3000.0,
+                feeDeduction = 100.0,
+                netSubsidyLimit = 2900.0,
+                totalAmount = 535.0,
+                subsidyUsed = 535.0,
+                cashTopUp = 0.0,
+                remainingSubsidy = 2365.0,
+                itemsJson = com.example.data.local.OrderItemJsonSerializer.encode(
+                    listOf(com.example.data.OrderItem(productId = "custom_ghee_local", nameUrdu = "گھی لوکل", quantity = 1.0, unitPrice = 535.0, lineTotal = 535.0))
+                ),
+                scannedViaNfc = false,
+                note = "",
+                createdAtMs = now
+            )
+        )
+
+        val report = repository.deduplicateUnifiedCatalogWithReport().getOrThrow()
+        assertEquals(4, report.mergedCount)
 
         val remaining = dao.getAllProductsOnce()
-        // Empty "prod_adwar_rice" deleted; user's populated "manual_rice_adwar" preserved!
+        assertEquals(4, remaining.size)
+
+        // Rice: empty prod_adwar_rice merged into manual_rice_adwar
         assertNull(remaining.firstOrNull { it.id == "prod_adwar_rice" })
-        val keptRice = remaining.firstOrNull { it.id == "manual_rice_adwar" }
-        assertNotNull(keptRice)
-        assertEquals(14.0, keptRice!!.stockQty, 0.01)
+        val keptRice = remaining.first { it.id == "manual_rice_adwar" }
+        assertEquals(14.0, keptRice.stockQty, 0.01)
         assertEquals(185.0, keptRice.sellingPrice, 0.01)
         assertEquals("8961001000103", keptRice.barcode)
 
-        // Both populated oil items stay intact
-        assertNotNull(remaining.firstOrNull { it.id == "populated_oil_1" })
-        assertNotNull(remaining.firstOrNull { it.id == "populated_oil_2" })
+        // Oil: BOTH populated rows merged into 1 with combined stockQty (5 + 8 = 13)
+        val oilRows = remaining.filter { it.id == "populated_oil_1" || it.id == "populated_oil_2" }
+        assertEquals(1, oilRows.size)
+        val keptOil = oilRows.single()
+        assertEquals(13.0, keptOil.stockQty, 0.01)
+        assertEquals(550.0, keptOil.sellingPrice, 0.01)
+        // Foreign references in movements and orders both point to surviving oil ID
+        assertEquals(keptOil.id, dao.getAllStockMovementsOnce().single().productId)
+        assertEquals(keptOil.id, com.example.data.local.OrderItemJsonSerializer.decode(dao.getAllOrdersOnce().single().itemsJson).single().productId)
 
-        // Delete populated rice item and simulate subsequent app restarts (alreadyMigrated = true -> seedMissingDefaults = false)
+        // Ghee: BOTH populated rows merged into 1 with combined stockQty (4 + 3 = 7)
+        val gheeRows = remaining.filter { it.id == "prod_local_ghee_1kg" || it.id == "custom_ghee_local" }
+        assertEquals(1, gheeRows.size)
+        val keptGhee = gheeRows.single()
+        assertEquals(7.0, keptGhee.stockQty, 0.01)
+        assertEquals(535.0, keptGhee.sellingPrice, 0.01) // manual price preserved over auto-price
+        assertEquals(keptGhee.id, com.example.data.local.OrderItemJsonSerializer.decode(dao.getAllRationCardBillsOnce().single().itemsJson).single().productId)
+
+        // Combo: "آئل اور چاول" + "چاول اور آئل" merged into 1 with combined stockQty (2 + 6 = 8)
+        val comboRows = remaining.filter { it.id.startsWith("combo_oil_rice_") }
+        assertEquals(1, comboRows.size)
+        assertEquals(8.0, comboRows.single().stockQty, 0.01)
+        assertEquals(720.0, comboRows.single().sellingPrice, 0.01)
+
+        // Delete rice item and simulate subsequent app restarts (alreadyMigrated = true -> seedMissingDefaults = false)
         repository.deleteProduct("manual_rice_adwar").getOrThrow()
         assertNull(dao.getProductById("manual_rice_adwar"))
         repository.seedGujratCatalogIfEmpty(seedMissingDefaults = false).getOrThrow()
         repository.seedMaryamRationItemsIfEmpty(seedDefaultItemsIfNeeded = false).getOrThrow()
         assertNull(dao.getProductById("manual_rice_adwar"))
         assertNull(dao.getProductById("prod_adwar_rice"))
+    }
+
+    @Test
+    fun seededGujratCatalog_hasZeroFalsePositiveCollisions() {
+        val seeds = com.example.data.GujratCatalogData.initialProducts
+        for (i in seeds.indices) {
+            for (j in (i + 1) until seeds.size) {
+                val a = seeds[i]
+                val b = seeds[j]
+                assertFalse(
+                    "Unexpected collision between ${a.docId} (${a.nameUrdu}) and ${b.docId} (${b.nameUrdu})",
+                    CatalogNameMatcher.productsRepresentSameItem(
+                        firstId = a.docId,
+                        firstUrdu = a.nameUrdu,
+                        firstEnglish = a.nameEnglish,
+                        secondId = b.docId,
+                        secondUrdu = b.nameUrdu,
+                        secondEnglish = b.nameEnglish
+                    )
+                )
+            }
+        }
     }
 
     @Test

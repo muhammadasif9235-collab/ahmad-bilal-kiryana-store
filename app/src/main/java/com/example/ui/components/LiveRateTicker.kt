@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -39,16 +40,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.Product
+import com.example.data.ShopCloudBackupService
 import com.example.data.ShopSettings
 import com.example.i18n.AppLanguage
 import com.example.i18n.pick
-import com.example.ui.theme.GoldShimmer
-import com.example.ui.theme.SaffronSecondary
-import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.FirebaseApp
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -299,11 +301,10 @@ object DailyMarketTickerManager {
         context: Context,
         settings: ShopSettings,
         shopProducts: List<Product>
-    ): Pair<ResolvedMarketRegion, List<TickerRateEntry>> {
-        val region = withContext(Dispatchers.IO) {
-            resolveRegionInfo(context, settings)
-        }
-        val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    ): Pair<ResolvedMarketRegion, List<TickerRateEntry>> = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        val region = resolveRegionInfo(appCtx, settings)
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val keyVersion = "rate_version_${region.regionKey}"
         val keyLastFetch = "last_fetch_ms_${region.regionKey}"
         val keyRatesJson = "cached_rates_json_${region.regionKey}"
@@ -323,21 +324,21 @@ object DailyMarketTickerManager {
 
         if (!cachedJson.isNullOrBlank() && (now - lastFetch) < TWENTY_FOUR_HOURS_MS) {
             val parsed = parseJsonRates(cachedJson, region)
-            if (parsed.isNotEmpty()) return region to parsed
+            if (parsed.isNotEmpty()) return@withContext region to parsed
         }
 
-        val cloudRates = tryFetchFromFirestore(region)
+        val cloudRates = tryFetchFromFirestore(appCtx, region)
         if (cloudRates.isNotEmpty()) {
             prefs.edit()
                 .putLong(keyLastFetch, now)
                 .putString(keyRatesJson, toJsonString(cloudRates))
                 .apply()
-            return region to cloudRates
+            return@withContext region to cloudRates
         }
 
         if (!cachedJson.isNullOrBlank()) {
             val parsed = parseJsonRates(cachedJson, region)
-            if (parsed.isNotEmpty()) return region to parsed
+            if (parsed.isNotEmpty()) return@withContext region to parsed
         }
 
         val liveShopItems = shopProducts
@@ -356,35 +357,41 @@ object DailyMarketTickerManager {
             }
 
         val fallbackList = (getDefaultRatesForRegion(region) + liveShopItems).distinctBy { it.nameUrdu }
-        return region to fallbackList
+        region to fallbackList
     }
 
-    private suspend fun tryFetchFromFirestore(region: ResolvedMarketRegion): List<TickerRateEntry> {
+    private suspend fun tryFetchFromFirestore(
+        appContext: Context,
+        region: ResolvedMarketRegion
+    ): List<TickerRateEntry> {
+        if (FirebaseApp.getApps(appContext).isEmpty()) return emptyList()
         return try {
-            val db = FirebaseFirestore.getInstance()
-            val doc = if (region.regionKey != "local_market") {
-                val regionalSnap = db.collection("market_rates").document(region.regionKey).get().await()
-                if (regionalSnap.exists()) regionalSnap else db.collection("market_rates").document("daily").get().await()
-            } else {
-                db.collection("market_rates").document("daily").get().await()
-            }
+            withTimeoutOrNull(3500L) {
+                val db = ShopCloudBackupService.createConfiguredFirestore(appContext)
+                val doc = if (region.regionKey != "local_market") {
+                    val regionalSnap = db.collection("market_rates").document(region.regionKey).get().await()
+                    if (regionalSnap.exists()) regionalSnap else db.collection("market_rates").document("daily").get().await()
+                } else {
+                    db.collection("market_rates").document("daily").get().await()
+                }
 
-            val rawItems = doc.get("items") as? List<*> ?: return emptyList()
-            rawItems.mapNotNull { entry ->
-                val map = entry as? Map<*, *> ?: return@mapNotNull null
-                val nameUr = map["nameUrdu"]?.toString()?.trim().orEmpty()
-                val priceUr = map["priceUrdu"]?.toString()?.trim().orEmpty()
-                if (nameUr.isBlank() || priceUr.isBlank()) return@mapNotNull null
+                val rawItems = doc.get("items") as? List<*> ?: return@withTimeoutOrNull emptyList()
+                rawItems.mapNotNull { entry ->
+                    val map = entry as? Map<*, *> ?: return@mapNotNull null
+                    val nameUr = map["nameUrdu"]?.toString()?.trim().orEmpty()
+                    val priceUr = map["priceUrdu"]?.toString()?.trim().orEmpty()
+                    if (nameUr.isBlank() || priceUr.isBlank()) return@mapNotNull null
 
-                TickerRateEntry(
-                    categoryUrdu = map["categoryUrdu"]?.toString()?.trim().orEmpty().ifBlank { region.labelUrdu },
-                    categoryEnglish = map["categoryEnglish"]?.toString()?.trim().orEmpty().ifBlank { region.labelEnglish },
-                    nameUrdu = nameUr,
-                    nameEnglish = map["nameEnglish"]?.toString()?.trim().orEmpty().ifBlank { nameUr },
-                    priceTextUrdu = priceUr,
-                    priceTextEnglish = map["priceEnglish"]?.toString()?.trim().orEmpty().ifBlank { priceUr }
-                )
-            }
+                    TickerRateEntry(
+                        categoryUrdu = map["categoryUrdu"]?.toString()?.trim().orEmpty().ifBlank { region.labelUrdu },
+                        categoryEnglish = map["categoryEnglish"]?.toString()?.trim().orEmpty().ifBlank { region.labelEnglish },
+                        nameUrdu = nameUr,
+                        nameEnglish = map["nameEnglish"]?.toString()?.trim().orEmpty().ifBlank { nameUr },
+                        priceTextUrdu = priceUr,
+                        priceTextEnglish = map["priceEnglish"]?.toString()?.trim().orEmpty().ifBlank { priceUr }
+                    )
+                }
+            } ?: emptyList()
         } catch (_: Throwable) {
             emptyList()
         }
@@ -459,7 +466,6 @@ fun LiveMarketRateTicker(
         settings.shopAddressEnglish,
         settings.shopLatitude,
         settings.shopLongitude,
-        products.size,
         isLiveAutoSyncOn
     ) {
         val (region, rates) = DailyMarketTickerManager.loadDailyRates(context, settings, products)
@@ -467,7 +473,7 @@ fun LiveMarketRateTicker(
         rawRates = rates
     }
 
-    val tickerFeed = remember(rawRates, settings.storeNameEnglish, settings.shopAddressEnglish) {
+    val tickerChunks = remember(rawRates, settings.shopAddressUrdu, settings.shopAddressEnglish, language) {
         val cleanAddressUr = settings.shopAddressUrdu
             .replace("مین بازار ٹانڈہ", "")
             .replace("مین بازار", "")
@@ -490,34 +496,39 @@ fun LiveMarketRateTicker(
             isShopPromo = true
         )
 
-        val combined = mutableListOf<TickerRateEntry>()
-        rawRates.forEachIndexed { index, item ->
-            combined.add(item)
-            if ((index + 1) % 7 == 0) {
-                combined.add(shopPromo)
+        val chunks = rawRates
+            .chunked(4)
+            .mapIndexed { idx, batch ->
+                val listWithPromo = if (idx % 2 == 0) listOf(shopPromo) + batch else batch
+                listWithPromo.joinToString(separator = "   ✦   ") { item ->
+                    if (item.isShopPromo) {
+                        language.pick(
+                            "★ ${item.nameUrdu} — ${item.priceTextUrdu} ★",
+                            "★ ${item.nameEnglish} — ${item.priceTextEnglish} ★"
+                        )
+                    } else {
+                        language.pick(
+                            "${item.nameUrdu}: ${item.priceTextUrdu}",
+                            "${item.nameEnglish}: ${item.priceTextEnglish}"
+                        )
+                    }
+                }.take(320)
             }
+        chunks.ifEmpty {
+            listOf(language.pick("★ $FULL_SHOP_ADDRESS_URDU ★", "★ $FULL_SHOP_ADDRESS_URDU ★"))
         }
-        if (combined.none { it.isShopPromo }) {
-            combined.add(shopPromo)
-        }
-        combined
     }
 
-    val fullTickerText = remember(tickerFeed, language) {
-        tickerFeed.joinToString(separator = "     ✦     ") { item ->
-            if (item.isShopPromo) {
-                language.pick(
-                    "★ ${item.nameUrdu} — ${item.priceTextUrdu} ★",
-                    "★ ${item.nameEnglish} — ${item.priceTextEnglish} ★"
-                )
-            } else {
-                language.pick(
-                    "[${item.categoryUrdu}] ${item.nameUrdu}: ${item.priceTextUrdu}",
-                    "[${item.categoryEnglish}] ${item.nameEnglish}: ${item.priceTextEnglish}"
-                )
-            }
+    var chunkIndex by remember(tickerChunks.size) { mutableIntStateOf(0) }
+    LaunchedEffect(tickerChunks.size) {
+        if (tickerChunks.size <= 1) return@LaunchedEffect
+        while (true) {
+            delay(11_000L)
+            chunkIndex = (chunkIndex + 1) % tickerChunks.size
         }
     }
+
+    val activeTickerText = tickerChunks.getOrElse(chunkIndex % tickerChunks.size) { tickerChunks.first() }
 
     Surface(
         color = Color(0xFF04291F),
@@ -558,19 +569,19 @@ fun LiveMarketRateTicker(
             }
 
             Text(
-                text = fullTickerText,
+                text = activeTickerText,
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.SemiBold,
                 color = Color(0xFFFEF3C7),
                 maxLines = 1,
-                overflow = TextOverflow.Visible,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
                     .basicMarquee(
                         iterations = Int.MAX_VALUE,
-                        repeatDelayMillis = 0,
+                        repeatDelayMillis = 400,
                         initialDelayMillis = 250,
-                        velocity = 44.dp
+                        velocity = 42.dp
                     )
             )
         }

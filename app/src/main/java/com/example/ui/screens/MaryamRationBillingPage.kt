@@ -82,10 +82,13 @@ import com.example.data.RationBillDraft
 import com.example.data.RationCardItem
 import com.example.data.RationCartItem
 import com.example.i18n.AppLanguage
+import com.example.i18n.formatLtrCode
 import com.example.i18n.formatPkr
 import com.example.i18n.formatQty
 import com.example.i18n.pick
 import com.example.i18n.unitLabel
+import com.example.ui.components.LtrCodeOutlinedTextField
+import com.example.ui.components.LtrCodeText
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.EmeraldPrimaryDark
 import com.example.ui.theme.GoldShimmer
@@ -237,17 +240,32 @@ fun MaryamRationBillingPage(
                                     }
                                 }
                             }
-                            Text(
-                                text = buildString {
-                                    val cardLabel = draft.cardNumber.ifBlank { draft.cardUid.ifBlank { language.pick("دستی کارڈ", "Manual Card") } }
-                                    append(cardLabel)
-                                    if (draft.cnic.isNotBlank()) append(" • ${draft.cnic}")
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = GoldShimmer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            val cardOrUid = draft.cardNumber.ifBlank { draft.cardUid }
+                            if (cardOrUid.isNotBlank()) {
+                                val headerCodeText = if (draft.cnic.isNotBlank()) {
+                                    "$cardOrUid • ${draft.cnic}"
+                                } else {
+                                    cardOrUid
+                                }
+                                LtrCodeText(
+                                    text = headerCodeText,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = GoldShimmer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            } else {
+                                Text(
+                                    text = buildString {
+                                        append(language.pick("دستی کارڈ", "Manual Card"))
+                                        if (draft.cnic.isNotBlank()) append(" • ${formatLtrCode(draft.cnic)}")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = GoldShimmer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
 
                         IconButton(
@@ -867,10 +885,10 @@ fun MaryamRationBillingPage(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    LtrCodeOutlinedTextField(
                         value = editCardNo,
                         onValueChange = { editCardNo = it },
-                        label = { Text(language.pick("کارڈ نمبر", "Card Number")) },
+                        label = language.pick("کارڈ نمبر", "Card Number"),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

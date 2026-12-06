@@ -26,6 +26,7 @@ import com.example.data.Product
 import com.example.data.RationCardBill
 import com.example.data.ShopSettings
 import com.example.i18n.AppLanguage
+import com.example.i18n.formatLtrCode
 import com.example.i18n.formatPkr
 import com.example.i18n.formatQty
 import com.example.i18n.label
@@ -722,12 +723,12 @@ object ReceiptPrintHelper {
         val netLimit = if (bill.netSubsidyLimit > 0.0) bill.netSubsidyLimit else (bill.subsidyLimit - bill.feeDeduction).coerceAtLeast(0.0)
 
         val lines = mutableListOf<PdfReceiptLine>()
-        lines += PdfReceiptLine(if (isUrdu) "رسید نمبر: ${bill.billNumber} (${bill.monthKey})" else "Receipt #: ${bill.billNumber} (${bill.monthKey})", bold = true)
-        lines += PdfReceiptLine(if (isUrdu) "تاریخ: $dateStr" else "Date: $dateStr")
+        lines += PdfReceiptLine(if (isUrdu) "رسید نمبر: ${formatLtrCode(bill.billNumber)} (${formatLtrCode(bill.monthKey)})" else "Receipt #: ${bill.billNumber} (${bill.monthKey})", bold = true)
+        lines += PdfReceiptLine(if (isUrdu) "تاریخ: ${formatLtrCode(dateStr)}" else "Date: $dateStr")
         lines += PdfReceiptLine(if (isUrdu) "صارف: ${bill.beneficiaryName}" else "Customer: ${bill.beneficiaryName}")
-        if (bill.phone.isNotBlank()) lines += PdfReceiptLine(if (isUrdu) "موبائل: ${bill.phone}" else "Phone: ${bill.phone}")
-        if (bill.cnic.isNotBlank()) lines += PdfReceiptLine("CNIC: ${bill.cnic}")
-        if (bill.cardNumber.isNotBlank()) lines += PdfReceiptLine(if (isUrdu) "کارڈ نمبر: ${bill.cardNumber}" else "Card #: ${bill.cardNumber}")
+        if (bill.phone.isNotBlank()) lines += PdfReceiptLine(if (isUrdu) "موبائل: ${formatLtrCode(bill.phone)}" else "Phone: ${bill.phone}")
+        if (bill.cnic.isNotBlank()) lines += PdfReceiptLine("CNIC: ${formatLtrCode(bill.cnic)}")
+        if (bill.cardNumber.isNotBlank()) lines += PdfReceiptLine(if (isUrdu) "کارڈ نمبر: ${formatLtrCode(bill.cardNumber)}" else "Card #: ${bill.cardNumber}")
         lines += PdfReceiptLine.divider()
         bill.items.forEachIndexed { idx, item ->
             val name = if (isUrdu) item.nameUrdu else item.nameEnglish

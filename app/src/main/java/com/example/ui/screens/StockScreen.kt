@@ -134,25 +134,33 @@ fun StockScreen(
     fun hasDataOrUsage(p: Product): Boolean =
         p.stockQty > 0.0 || p.sellingPrice > 0.0 || p.costPrice > 0.0 || p.id in usedProductIds
 
-    val (emptyDuplicateIds, duplicatePartnersMap) = remember(products, usedProductIds) {
+    val (emptyDuplicateIds, duplicatePartnersMap, mergeableDuplicateCount) = remember(products, usedProductIds) {
         val partners = mutableMapOf<String, List<Product>>()
         val emptyDups = mutableSetOf<String>()
+        var extraDupCount = 0
         for (i in products.indices) {
             val p = products[i]
             val matches = mutableListOf<Product>()
             for (j in products.indices) {
                 if (i == j) continue
                 val other = products[j]
-                if (CatalogNameMatcher.namesRepresentSameItem(p.nameUrdu, other.nameUrdu) ||
-                    CatalogNameMatcher.namesRepresentSameItem(p.nameEnglish, other.nameEnglish) ||
-                    CatalogNameMatcher.namesRepresentSameItem(p.nameUrdu, other.nameEnglish) ||
-                    CatalogNameMatcher.namesRepresentSameItem(p.nameEnglish, other.nameUrdu)
+                if (CatalogNameMatcher.productsRepresentSameItem(
+                        firstId = p.id,
+                        firstUrdu = p.nameUrdu,
+                        firstEnglish = p.nameEnglish,
+                        secondId = other.id,
+                        secondUrdu = other.nameUrdu,
+                        secondEnglish = other.nameEnglish
+                    )
                 ) {
                     matches.add(other)
                 }
             }
             if (matches.isNotEmpty()) {
                 partners[p.id] = matches
+                if (matches.any { it.id < p.id }) {
+                    extraDupCount++
+                }
                 if (!hasDataOrUsage(p)) {
                     val hasActivePartner = matches.any { hasDataOrUsage(it) }
                     if (hasActivePartner || matches.any { !hasDataOrUsage(it) && it.id < p.id }) {
@@ -161,7 +169,7 @@ fun StockScreen(
                 }
             }
         }
-        emptyDups to partners
+        Triple(emptyDups, partners, extraDupCount)
     }
 
     val lowStockProducts = remember(products) { products.filter { it.isLowStock() } }
@@ -334,7 +342,8 @@ fun StockScreen(
                         }
                     }
 
-                    if (emptyDuplicateIds.isNotEmpty()) {
+                    if (mergeableDuplicateCount > 0 || emptyDuplicateIds.isNotEmpty()) {
+                        val displayCount = maxOf(mergeableDuplicateCount, emptyDuplicateIds.size)
                         Surface(
                             color = WarningAmber.copy(alpha = 0.14f),
                             shape = RoundedCornerShape(12.dp),
@@ -353,8 +362,8 @@ fun StockScreen(
                             ) {
                                 Text(
                                     text = language.pick(
-                                        "${emptyDuplicateIds.size} خالی ڈپلیکیٹ ملے (اسٹاک/POS محفوظ)",
-                                        "${emptyDuplicateIds.size} empty duplicates (stocked/POS safe)"
+                                        "$displayCount ڈپلیکیٹ آئٹمز ملے — ایک میں مرج کریں (اسٹاک محفوظ)",
+                                        "$displayCount duplicate items — Merge into one (stock kept safe)"
                                     ),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -368,7 +377,7 @@ fun StockScreen(
                                     modifier = Modifier.testTag("clean_empty_duplicates_button")
                                 ) {
                                     Text(
-                                        text = language.pick("خالی حذف کریں", "Clean Empty"),
+                                        text = language.pick("سب مرج کریں", "Merge All"),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold
                                     )
@@ -1340,7 +1349,6 @@ private fun ProductEditorDialog(
                     value = nameUrdu,
                     onValueChange = { nameUrdu = it },
                     label = { Text("اردو نام (Urdu Name)*") },
-                    isError = duplicateMatch != null,
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1350,7 +1358,6 @@ private fun ProductEditorDialog(
                     value = nameEnglish,
                     onValueChange = { nameEnglish = it },
                     label = { Text("انگلش نام (English Name)") },
-                    isError = duplicateMatch != null,
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1358,9 +1365,9 @@ private fun ProductEditorDialog(
                 )
                 if (duplicateMatch != null) {
                     Surface(
-                        color = UdharCrimson.copy(alpha = 0.12f),
+                        color = WarningAmber.copy(alpha = 0.14f),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.2.dp, UdharCrimson.copy(alpha = 0.65f)),
+                        border = BorderStroke(1.2.dp, WarningAmber.copy(alpha = 0.7f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("duplicate_product_warning")
@@ -1376,17 +1383,17 @@ private fun ProductEditorDialog(
                                 Icon(
                                     imageVector = Icons.Default.WarningAmber,
                                     contentDescription = null,
-                                    tint = UdharCrimson,
+                                    tint = WarningAmber,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
                                     text = language.pick(
-                                        "یہ آئٹم پہلے سے موجود ہے!",
-                                        "This item already exists!"
+                                        "یہ آئٹم پہلے سے موجود ہے — محفوظ کرنے پر خودکار مرج ہو جائے گا!",
+                                        "Already exists — saving will auto-merge into it!"
                                     ),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = UdharCrimson
+                                    color = WarningAmber
                                 )
                             }
                             Text(
@@ -1607,9 +1614,12 @@ private fun ProductEditorDialog(
                         barcode
                     )
                 },
-                enabled = (nameUrdu.isNotBlank() || nameEnglish.isNotBlank()) && duplicateMatch == null
+                enabled = nameUrdu.isNotBlank() || nameEnglish.isNotBlank()
             ) {
-                Text(language.pick("محفوظ کریں", "Save"))
+                Text(
+                    if (duplicateMatch != null) language.pick("مرج اور محفوظ کریں", "Merge & Save")
+                    else language.pick("محفوظ کریں", "Save")
+                )
             }
         },
         dismissButton = {

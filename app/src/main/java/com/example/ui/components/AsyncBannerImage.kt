@@ -141,20 +141,27 @@ private fun decodeCustomPhoto(
     maxWidthPx: Int
 ): ImageBitmap? {
     return try {
-        val bytes = if (pathOrUri.startsWith("content://") || pathOrUri.startsWith("file://")) {
-            context.contentResolver.openInputStream(Uri.parse(pathOrUri))?.use { it.readBytes() }
-        } else {
-            File(pathOrUri).takeIf { it.exists() }?.readBytes()
-        } ?: return null
+        val openStream: () -> java.io.InputStream? = {
+            if (pathOrUri.startsWith("content://") || pathOrUri.startsWith("file://")) {
+                context.contentResolver.openInputStream(Uri.parse(pathOrUri))
+            } else {
+                File(pathOrUri).takeIf { it.exists() }?.inputStream()
+            }
+        }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        openStream()?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+        } ?: return null
+
         var sample = 1
         if (bounds.outWidth > maxWidthPx && maxWidthPx > 0) {
             while ((bounds.outWidth / (sample * 2)) >= maxWidthPx) sample *= 2
         }
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
-    } catch (_: Exception) {
+        openStream()?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, opts)?.asImageBitmap()
+        }
+    } catch (_: Throwable) {
         null
     }
 }
@@ -180,7 +187,7 @@ private fun decodeSampledDrawable(
             inPreferredConfig = if (preserveAlpha) Bitmap.Config.ARGB_8888 else Bitmap.Config.RGB_565
         }
         BitmapFactory.decodeResource(resources, resId, decodeOpts)?.asImageBitmap()
-    } catch (_: Exception) {
+    } catch (_: Throwable) {
         null
     }
 }

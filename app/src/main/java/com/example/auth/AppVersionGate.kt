@@ -34,10 +34,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import android.content.Context
+import com.example.data.ShopCloudBackupService
 import com.example.i18n.AppLanguage
 import com.example.i18n.pick
-import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class VersionGateConfig(
     val minSupportedVersionCode: Long = 0L,
@@ -49,24 +52,27 @@ data class VersionGateConfig(
 )
 
 object VersionGateManager {
-    suspend fun fetchVersionConfig(): VersionGateConfig? {
+    suspend fun fetchVersionConfig(context: Context): VersionGateConfig? {
+        if (FirebaseApp.getApps(context.applicationContext).isEmpty()) return null
         return try {
-            val snap = FirebaseFirestore.getInstance()
-                .collection("app_config")
-                .document("version_control")
-                .get()
-                .await()
+            withTimeoutOrNull(3500L) {
+                val snap = ShopCloudBackupService.createConfiguredFirestore(context.applicationContext)
+                    .collection("app_config")
+                    .document("version_control")
+                    .get()
+                    .await()
 
-            if (!snap.exists()) return null
+                if (!snap.exists()) return@withTimeoutOrNull null
 
-            VersionGateConfig(
-                minSupportedVersionCode = snap.getLong("minSupportedVersionCode") ?: 0L,
-                latestVersionCode = snap.getLong("latestVersionCode") ?: 0L,
-                latestVersionName = snap.getString("latestVersionName").orEmpty(),
-                apkDownloadUrl = snap.getString("apkDownloadUrl").orEmpty(),
-                messageUrdu = snap.getString("forceUpdateMessageUrdu").orEmpty(),
-                messageEnglish = snap.getString("forceUpdateMessageEnglish").orEmpty()
-            )
+                VersionGateConfig(
+                    minSupportedVersionCode = snap.getLong("minSupportedVersionCode") ?: 0L,
+                    latestVersionCode = snap.getLong("latestVersionCode") ?: 0L,
+                    latestVersionName = snap.getString("latestVersionName").orEmpty(),
+                    apkDownloadUrl = snap.getString("apkDownloadUrl").orEmpty(),
+                    messageUrdu = snap.getString("forceUpdateMessageUrdu").orEmpty(),
+                    messageEnglish = snap.getString("forceUpdateMessageEnglish").orEmpty()
+                )
+            }
         } catch (_: Throwable) {
             null
         }
@@ -84,7 +90,7 @@ fun ForceUpdateGateDialog(
 
     LaunchedEffect(isOnline, currentVersionCode) {
         if (isOnline) {
-            config = VersionGateManager.fetchVersionConfig()
+            config = VersionGateManager.fetchVersionConfig(context)
         }
     }
 

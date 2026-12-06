@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -38,6 +41,16 @@ fun AuthScreen(
     customPhotoPath: String? = null,
     onContinue: () -> Unit
 ) {
+    var handledContinue by remember { mutableStateOf(false) }
+    val triggerContinue = remember(onContinue) {
+        {
+            if (!handledContinue) {
+                handledContinue = true
+                onContinue()
+            }
+        }
+    }
+
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -57,7 +70,7 @@ fun AuthScreen(
                 interactionSource = remember { MutableInteractionSource() },
                 role = Role.Button,
                 onClickLabel = "Enter Store",
-                onClick = onContinue
+                onClick = triggerContinue
             )
             .testTag("clean_startup_entry_screen"),
         contentAlignment = Alignment.Center
@@ -75,7 +88,7 @@ fun AuthScreen(
                     ),
                     shape = CircleShape
                 )
-                .clickable(onClick = onContinue)
+                .clickable(onClick = triggerContinue)
                 .testTag("clean_startup_logo"),
             contentAlignment = Alignment.Center
         ) {

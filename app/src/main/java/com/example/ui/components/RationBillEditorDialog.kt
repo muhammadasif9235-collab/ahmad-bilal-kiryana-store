@@ -229,17 +229,17 @@ fun RationBillEditorDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedTextField(
+                        LtrCodeOutlinedTextField(
                             value = cardNumber,
                             onValueChange = { cardNumber = it },
-                            label = { Text(language.pick("کارڈ نمبر", "Card #")) },
+                            label = language.pick("کارڈ نمبر", "Card #"),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
-                        OutlinedTextField(
+                        LtrCodeOutlinedTextField(
                             value = cnic,
                             onValueChange = { cnic = it },
-                            label = { Text(language.pick("شناختی کارڈ", "CNIC")) },
+                            label = language.pick("شناختی کارڈ", "CNIC"),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -248,10 +248,10 @@ fun RationBillEditorDialog(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OutlinedTextField(
+                        LtrCodeOutlinedTextField(
                             value = phone,
                             onValueChange = { phone = it },
-                            label = { Text(language.pick("موبائل نمبر", "Phone")) },
+                            label = language.pick("موبائل نمبر", "Phone"),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             singleLine = true,
                             modifier = Modifier.weight(1f)

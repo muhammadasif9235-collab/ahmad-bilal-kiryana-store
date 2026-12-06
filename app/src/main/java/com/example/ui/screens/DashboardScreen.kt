@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,8 +22,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
@@ -149,20 +152,6 @@ fun DashboardScreen(
         mutableStateOf(rateUpdatePrefs.getBoolean("live_rates_auto_update_enabled", true))
     }
 
-    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(1000L)
-            nowMillis = System.currentTimeMillis()
-        }
-    }
-    val liveTimeText = remember(nowMillis) {
-        SimpleDateFormat("hh:mm a", Locale.US).format(Date(nowMillis))
-    }
-    val liveDateText = remember(nowMillis) {
-        SimpleDateFormat("EEE, dd MMM", Locale.US).format(Date(nowMillis))
-    }
-
     val displayShopTitle = if (language == AppLanguage.URDU) {
         settings.storeNameUrdu.ifBlank { "احمد بلال کریانہ سٹور" }
     } else {
@@ -188,15 +177,18 @@ fun DashboardScreen(
         return
     }
 
-    // Single-Viewport Executive Home Workspace (No Outer Vertical Scrolling Page)
-    Box(
+    // Executive Home Workspace: Fitted single-viewport on standard phones/tablets, scrollable on compact split-screens
+    BoxWithConstraints(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
+        val isCompactHeight = maxHeight < 560.dp
+
         Column(
             modifier = Modifier
                 .widthIn(max = 760.dp)
                 .fillMaxSize()
+                .let { if (isCompactHeight) it.verticalScroll(rememberScrollState()) else it }
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
@@ -239,23 +231,7 @@ fun DashboardScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Surface(
-                                color = Color.Black.copy(alpha = 0.35f),
-                                shape = RoundedCornerShape(50.dp),
-                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.25f))
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(Icons.Default.CalendarToday, contentDescription = null, tint = GoldShimmer, modifier = Modifier.size(12.dp))
-                                    Text(liveDateText, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
-                                    Text("•", color = GoldShimmer, style = MaterialTheme.typography.labelSmall)
-                                    Icon(Icons.Default.AccessTime, contentDescription = null, tint = Color(0xFF86EFAC), modifier = Modifier.size(12.dp))
-                                    Text(liveTimeText, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, color = Color(0xFF86EFAC), maxLines = 1)
-                                }
-                            }
+                            DashboardDateTimeBadge()
 
                             Surface(
                                 color = Color.Black.copy(alpha = 0.35f),
@@ -390,13 +366,15 @@ fun DashboardScreen(
 
             // 3. Operational Module Shortcuts (2x2 Grid filling available middle space cleanly)
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = if (isCompactHeight) Modifier.fillMaxWidth() else Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val gridRowModifier = Modifier
+                    .fillMaxWidth()
+                    .let { if (isCompactHeight) it.height(74.dp) else it.weight(1f) }
+
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                    modifier = gridRowModifier,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HomeModuleCard(
@@ -424,9 +402,7 @@ fun DashboardScreen(
                 }
 
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                    modifier = gridRowModifier,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     HomeModuleCard(
@@ -454,9 +430,7 @@ fun DashboardScreen(
 
                 // 4. Compact 2x2 KPI Summary Row
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                    modifier = gridRowModifier,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     KpiCompactTile(
@@ -482,9 +456,7 @@ fun DashboardScreen(
                 }
 
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
+                    modifier = gridRowModifier,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     KpiCompactTile(
@@ -865,6 +837,7 @@ private fun SalesBarChart(
             }
         }
         Canvas(modifier = Modifier.fillMaxWidth().height(92.dp)) {
+            if (size.width <= 1f || size.height <= 1f) return@Canvas
             val count = buckets.size.coerceAtLeast(1)
             val gap = 14f
             val barWidth = ((size.width - gap * (count - 1)) / count).coerceAtLeast(12f)
@@ -891,6 +864,41 @@ private fun SalesBarChart(
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun DashboardDateTimeBadge() {
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(15_000L)
+            nowMillis = System.currentTimeMillis()
+        }
+    }
+    val liveTimeText = remember(nowMillis) {
+        SimpleDateFormat("hh:mm a", Locale.US).format(Date(nowMillis))
+    }
+    val liveDateText = remember(nowMillis) {
+        SimpleDateFormat("EEE, dd MMM", Locale.US).format(Date(nowMillis))
+    }
+
+    Surface(
+        color = Color.Black.copy(alpha = 0.35f),
+        shape = RoundedCornerShape(50.dp),
+        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.25f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.CalendarToday, contentDescription = null, tint = GoldShimmer, modifier = Modifier.size(12.dp))
+            Text(liveDateText, style = MaterialTheme.typography.labelSmall, color = Color.White, maxLines = 1)
+            Text("•", color = GoldShimmer, style = MaterialTheme.typography.labelSmall)
+            Icon(Icons.Default.AccessTime, contentDescription = null, tint = Color(0xFF86EFAC), modifier = Modifier.size(12.dp))
+            Text(liveTimeText, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold, color = Color(0xFF86EFAC), maxLines = 1)
         }
     }
 }

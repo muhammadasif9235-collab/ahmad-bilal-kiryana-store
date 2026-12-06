@@ -191,12 +191,12 @@ fun RationCardReceiptDialog(
 
                         HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
 
-                        MetaRow(language.pick("رسید نمبر:", "Receipt #:"), "${bill.billNumber} (${bill.monthKey})")
-                        MetaRow(language.pick("تاریخ:", "Date:"), dateStr)
+                        MetaRow(language.pick("رسید نمبر:", "Receipt #:"), "${bill.billNumber} (${bill.monthKey})", forceLtrValue = true)
+                        MetaRow(language.pick("تاریخ:", "Date:"), dateStr, forceLtrValue = true)
                         MetaRow(language.pick("صارف کا نام:", "Customer:"), bill.beneficiaryName, bold = true)
-                        if (bill.phone.isNotBlank()) MetaRow(language.pick("موبائل:", "Phone:"), bill.phone)
-                        if (bill.cnic.isNotBlank()) MetaRow(language.pick("شناختی کارڈ:", "CNIC:"), bill.cnic)
-                        if (bill.cardNumber.isNotBlank()) MetaRow(language.pick("کارڈ نمبر:", "Card #:"), bill.cardNumber)
+                        if (bill.phone.isNotBlank()) MetaRow(language.pick("موبائل:", "Phone:"), bill.phone, forceLtrValue = true)
+                        if (bill.cnic.isNotBlank()) MetaRow(language.pick("شناختی کارڈ:", "CNIC:"), bill.cnic, forceLtrValue = true)
+                        if (bill.cardNumber.isNotBlank()) MetaRow(language.pick("کارڈ نمبر:", "Card #:"), bill.cardNumber, forceLtrValue = true)
                         if (bill.cardUid.isNotBlank()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -219,7 +219,7 @@ fun RationCardReceiptDialog(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Text(
+                                LtrCodeText(
                                     text = bill.cardUid,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
@@ -420,7 +420,8 @@ private fun MetaRow(
     label: String,
     value: String,
     bold: Boolean = false,
-    valueColor: Color = MaterialTheme.colorScheme.onSurface
+    valueColor: Color = MaterialTheme.colorScheme.onSurface,
+    forceLtrValue: Boolean = false
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -431,11 +432,20 @@ private fun MetaRow(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Text(
-            text = value,
-            style = if (bold) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
-            color = valueColor
-        )
+        if (forceLtrValue) {
+            LtrCodeText(
+                text = value,
+                style = if (bold) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+                color = valueColor
+            )
+        } else {
+            Text(
+                text = value,
+                style = if (bold) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
+                fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
+                color = valueColor
+            )
+        }
     }
 }

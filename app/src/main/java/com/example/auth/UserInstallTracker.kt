@@ -2,6 +2,7 @@ package com.example.auth
 
 import android.os.Build
 import android.util.Log
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -9,6 +10,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import java.util.UUID
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class UserInstallRecord(
     val id: String = "",
@@ -37,8 +39,11 @@ object UserInstallTracker {
     private const val DOC_SUMMARY = "summary"
 
     fun recordSignUp(storeName: String = "", phone: String = "", installId: String = "") {
-        val db = FirebaseFirestore.getInstance()
-        val user = FirebaseAuth.getInstance().currentUser
+        val db = runCatching {
+            FirebaseApp.getInstance()
+            FirebaseFirestore.getInstance()
+        }.getOrNull() ?: return
+        val user = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
         val cleanStore = storeName.trim()
         val cleanPhone = phone.trim()
         val uniqueInstallKey = installId.trim().ifBlank { UUID.randomUUID().toString() }
@@ -101,8 +106,11 @@ object UserInstallTracker {
     }
 
     fun touchLastSeen(installId: String = "") {
-        val db = FirebaseFirestore.getInstance()
-        val user = FirebaseAuth.getInstance().currentUser
+        val db = runCatching {
+            FirebaseApp.getInstance()
+            FirebaseFirestore.getInstance()
+        }.getOrNull() ?: return
+        val user = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
 
         if (user != null) {
             db.collection(COLLECTION_USERS)
@@ -130,12 +138,17 @@ object UserInstallTracker {
     }
 
     suspend fun fetchAllRecords(): Result<InstallSummaryReport> = runCatching {
-        val db = FirebaseFirestore.getInstance()
+        val db = run {
+            FirebaseApp.getInstance()
+            FirebaseFirestore.getInstance()
+        }
 
-        val summarySnap = db.collection(COLLECTION_STATS)
-            .document(DOC_SUMMARY)
-            .get()
-            .await()
+        val summarySnap = withTimeoutOrNull(4000L) {
+            db.collection(COLLECTION_STATS)
+                .document(DOC_SUMMARY)
+                .get()
+                .await()
+        } ?: error("Timed out reading install stats")
 
         val installsSnap = db.collection(COLLECTION_INSTALLS)
             .orderBy("installedAt", Query.Direction.DESCENDING)

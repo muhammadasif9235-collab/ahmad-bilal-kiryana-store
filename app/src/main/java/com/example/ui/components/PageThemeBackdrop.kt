@@ -155,6 +155,12 @@ fun PageThemedBackdrop(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
+            if (w <= 1f || h <= 1f) return@Canvas
+
+            val primaryRadius = (w * 0.82f).coerceAtLeast(1f)
+            val secondaryRadius = (w * 0.68f).coerceAtLeast(1f)
+            val primaryCenter = Offset(w * 0.85f, h * 0.08f)
+            val secondaryCenter = Offset(w * 0.12f, h * 0.86f)
 
             // Soft top radiant color wash
             drawCircle(
@@ -163,11 +169,11 @@ fun PageThemedBackdrop(
                         palette.headerHaloColor.copy(alpha = haloAlpha),
                         Color.Transparent
                     ),
-                    center = Offset(w * 0.85f, h * 0.08f),
-                    radius = w * 0.82f
+                    center = primaryCenter,
+                    radius = primaryRadius
                 ),
-                radius = w * 0.82f,
-                center = Offset(w * 0.85f, h * 0.08f)
+                radius = primaryRadius,
+                center = primaryCenter
             )
 
             // Secondary bottom-left colorful orb
@@ -177,23 +183,23 @@ fun PageThemedBackdrop(
                         palette.secondaryAccent.copy(alpha = haloAlpha * 0.78f),
                         Color.Transparent
                     ),
-                    center = Offset(w * 0.12f, h * 0.86f),
-                    radius = w * 0.68f
+                    center = secondaryCenter,
+                    radius = secondaryRadius
                 ),
-                radius = w * 0.68f,
-                center = Offset(w * 0.12f, h * 0.86f)
+                radius = secondaryRadius,
+                center = secondaryCenter
             )
 
             // Crisp architectural ring arcs for subtle fintech geometric texture
             drawCircle(
                 color = palette.primaryAccent.copy(alpha = ringAlpha),
-                radius = w * 0.56f,
+                radius = (w * 0.56f).coerceAtLeast(1f),
                 center = Offset(w * 0.94f, h * 0.14f),
                 style = Stroke(width = 2.dp.toPx())
             )
             drawCircle(
                 color = palette.secondaryAccent.copy(alpha = ringAlpha * 0.85f),
-                radius = w * 0.42f,
+                radius = (w * 0.42f).coerceAtLeast(1f),
                 center = Offset(w * 0.05f, h * 0.78f),
                 style = Stroke(width = 1.6.dp.toPx())
             )
