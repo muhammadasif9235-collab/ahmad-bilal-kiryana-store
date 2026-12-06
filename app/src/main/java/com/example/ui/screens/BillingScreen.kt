@@ -90,66 +90,28 @@ import com.example.i18n.formatPkr
 import com.example.i18n.label
 import com.example.i18n.pick
 import com.example.i18n.unitLabel
+import com.example.ui.components.InlineQuickMeasureAndRupeeStrip
+import com.example.ui.components.PinnedBottomQuickMeasureBar
 import com.example.ui.components.PosLowStockWarningBanner
+import com.example.ui.components.QuickMeasureCalculator
+import com.example.ui.components.SharedBuyByRupeeDialog
+import com.example.ui.components.SharedCustomWeightDialog
 import com.example.ui.theme.BillingCobalt
 import com.example.ui.theme.BillingCobaltDark
 import com.example.ui.theme.GoldShimmer
 import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.UdharCrimson
 import com.example.ui.theme.WarningAmber
-import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.round
 
 private const val WEIGHT_STEP_KG = 0.125
 
-private data class QuickWeightPreset(
-    val weight: Double,
-    val labelKgUrdu: String,
-    val labelKgEnglish: String,
-    val labelLiterUrdu: String,
-    val labelLiterEnglish: String
-) {
-    fun labelFor(unit: String, language: AppLanguage): String {
-        val isLiter = unit.equals("liter", ignoreCase = true) || unit.equals("l", ignoreCase = true)
-        return if (isLiter) language.pick(labelLiterUrdu, labelLiterEnglish)
-        else language.pick(labelKgUrdu, labelKgEnglish)
-    }
-}
-
-private val QUICK_WEIGHT_PRESETS = listOf(
-    QuickWeightPreset(0.125, "125g (ادھ پاؤ)", "125g", "125ml (ادھ پاؤ)", "125ml"),
-    QuickWeightPreset(0.25, "250g (ایک پاؤ)", "250g", "250ml (ایک پاؤ)", "250ml"),
-    QuickWeightPreset(0.5, "500g (آدھا کلو)", "500g", "500ml (آدھا لیٹر)", "500ml"),
-    QuickWeightPreset(0.75, "750g (تین پاؤ)", "750g", "750ml (تین پاؤ)", "750ml"),
-    QuickWeightPreset(1.0, "1kg", "1kg", "1L", "1L"),
-    QuickWeightPreset(1.25, "1.25kg", "1.25kg", "1.25L", "1.25L"),
-    QuickWeightPreset(1.5, "1.5kg", "1.5kg", "1.5L", "1.5L")
-)
-
-private val QUICK_RUPEE_AMOUNTS = listOf(50, 100, 150, 200, 250, 300, 500, 1000)
-
 private fun Product.isWeightBased(): Boolean =
-    unit.equals("kg", ignoreCase = true) ||
-        unit.equals("liter", ignoreCase = true) ||
-        unit.equals("l", ignoreCase = true)
+    QuickMeasureCalculator.isWeightOrVolumeUnit(unit)
 
 private fun roundMoney(value: Double): Double = round(value * 100.0) / 100.0
 
-private fun formatExactQty(qty: Double): String {
-    val rounded = round(qty * 1000.0) / 1000.0
-    return if (rounded % 1.0 == 0.0) rounded.toLong().toString()
-    else String.format(Locale.US, "%.3f", rounded).trimEnd('0').trimEnd('.')
-}
-
-private fun formatGramsSubLabel(qty: Double, unit: String): String? {
-    val isKg = unit.equals("kg", ignoreCase = true)
-    val isLiter = unit.equals("liter", ignoreCase = true) || unit.equals("l", ignoreCase = true)
-    if (!isKg && !isLiter) return null
-    val subVal = round(qty * 1000.0).toLong()
-    val suffix = if (isKg) "g" else "ml"
-    return if (subVal < 1000L) "$subVal$suffix" else "${formatExactQty(qty)}${if (isKg) "kg" else "L"}"
-}
+private fun formatExactQty(qty: Double): String = QuickMeasureCalculator.formatExactQty3(qty)
 
 private fun isWalkInName(name: String): Boolean {
     val clean = name.trim()
@@ -198,8 +160,12 @@ fun BillingScreen(
     var showCustomerDropdown by remember { mutableStateOf(false) }
     var customWeightProduct by remember { mutableStateOf<Product?>(null) }
     var rupeeCalcProduct by remember { mutableStateOf<Product?>(null) }
+    var focusedProductId by remember { mutableStateOf<String?>(null) }
 
     val lowStockProducts = remember(products) { products.filter { it.isLowStock() } }
+    val focusedProduct = remember(focusedProductId, products) {
+        focusedProductId?.let { id -> products.firstOrNull { it.id == id } }
+    }
 
     val filteredProducts = remember(products, searchQuery, selectedCategory, showOnlyLowStock) {
         products.filter { prod ->
@@ -429,35 +395,88 @@ fun BillingScreen(
                         start = 12.dp,
                         end = 12.dp,
                         top = 4.dp,
-                        bottom = if (cartItems.isNotEmpty()) 88.dp else 12.dp
+                        bottom = 8.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(filteredProducts, key = { it.id }) { prod ->
                         val inCart = cartMap[prod.id]
                         val currentQty = inCart?.quantity ?: 0.0
+                        val activeRate = inCart?.effectivePrice ?: prod.sellingPrice
                         val step = if (prod.isWeightBased()) WEIGHT_STEP_KG else 1.0
                         BillingProductRow(
                             product = prod,
                             language = language,
                             cartQty = currentQty,
+                            activeUnitPrice = activeRate,
                             lineTotal = inCart?.lineTotal ?: 0.0,
+                            isFocused = focusedProductId == prod.id,
+                            onSelectFocus = { focusedProductId = prod.id },
                             onIncrement = {
+                                focusedProductId = prod.id
                                 if (currentQty <= 0.0) onAddProductToCart(prod, 1.0)
                                 else onAddProductToCart(prod, step)
                             },
                             onDecrement = {
+                                focusedProductId = prod.id
                                 val next = currentQty - step
                                 onSetCartItemQuantity(prod.id, if (next <= 0.0005) 0.0 else next)
                             },
                             onSetQuickWeight = { weight ->
+                                focusedProductId = prod.id
                                 if (currentQty <= 0.0) onAddProductToCart(prod, weight)
                                 else onSetCartItemQuantity(prod.id, weight)
                             },
-                            onOpenCustomWeight = { customWeightProduct = prod },
-                            onOpenRupeeCalculator = { rupeeCalcProduct = prod }
+                            onSelectRupeeAmount = { amountPkr ->
+                                focusedProductId = prod.id
+                                val exactWeight = QuickMeasureCalculator.quantityForRupeeAmount(amountPkr.toDouble(), activeRate)
+                                if (exactWeight > 0.0) {
+                                    if (currentQty <= 0.0) onAddProductToCart(prod, exactWeight)
+                                    else onSetCartItemQuantity(prod.id, exactWeight)
+                                }
+                            },
+                            onOpenCustomWeight = {
+                                focusedProductId = prod.id
+                                customWeightProduct = prod
+                            },
+                            onOpenRupeeCalculator = {
+                                focusedProductId = prod.id
+                                rupeeCalcProduct = prod
+                            }
                         )
                     }
+                }
+
+                if (focusedProduct != null) {
+                    val focusedEntry = cartMap[focusedProduct.id]
+                    val focusedQty = focusedEntry?.quantity ?: 0.0
+                    val focusedRate = focusedEntry?.effectivePrice ?: focusedProduct.sellingPrice
+                    PinnedBottomQuickMeasureBar(
+                        itemName = focusedProduct.nameUrdu.ifBlank { focusedProduct.nameEnglish },
+                        unit = focusedProduct.unit,
+                        unitPrice = focusedRate,
+                        currentQty = focusedQty,
+                        currentLineTotal = focusedEntry?.lineTotal ?: 0.0,
+                        accentColor = BillingCobalt,
+                        language = language,
+                        onSelectWeight = { weight ->
+                            if (focusedQty <= 0.0) onAddProductToCart(focusedProduct, weight)
+                            else onSetCartItemQuantity(focusedProduct.id, weight)
+                        },
+                        onSelectRupeeAmount = { amountPkr ->
+                            val exactWeight = QuickMeasureCalculator.quantityForRupeeAmount(amountPkr.toDouble(), focusedRate)
+                            if (exactWeight > 0.0) {
+                                if (focusedQty <= 0.0) onAddProductToCart(focusedProduct, exactWeight)
+                                else onSetCartItemQuantity(focusedProduct.id, exactWeight)
+                            }
+                        },
+                        onOpenCustomWeight = { customWeightProduct = focusedProduct },
+                        onOpenCustomRupee = { rupeeCalcProduct = focusedProduct },
+                        onRemoveItem = { onSetCartItemQuantity(focusedProduct.id, 0.0) },
+                        onCloseBar = { focusedProductId = null },
+                        testTagPrefix = "billing",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                    )
                 }
 
                 if (cartItems.isNotEmpty()) {
@@ -523,13 +542,17 @@ fun BillingScreen(
     }
         val weightTarget = customWeightProduct
     if (weightTarget != null) {
-        val currentCartQty = cartMap[weightTarget.id]?.quantity ?: 0.0
-        CustomWeightDialog(
-            product = weightTarget,
+        val currentEntry = cartMap[weightTarget.id]
+        val currentCartQty = currentEntry?.quantity ?: 0.0
+        SharedCustomWeightDialog(
+            itemName = weightTarget.nameUrdu.ifBlank { weightTarget.nameEnglish },
+            unit = weightTarget.unit,
+            unitPrice = currentEntry?.effectivePrice ?: weightTarget.sellingPrice,
             language = language,
             currentCartQty = currentCartQty,
             onApplyWeight = { newWeight ->
-                if (currentCartQty <= 0.0) onAddProductToCart(weightTarget, newWeight)
+                focusedProductId = weightTarget.id
+                if (currentCartQty <= 0.0 && newWeight > 0.0) onAddProductToCart(weightTarget, newWeight)
                 else onSetCartItemQuantity(weightTarget.id, newWeight)
                 customWeightProduct = null
             },
@@ -543,12 +566,16 @@ fun BillingScreen(
 
     val rupeeTarget = rupeeCalcProduct
     if (rupeeTarget != null) {
-        val currentCartQty = cartMap[rupeeTarget.id]?.quantity ?: 0.0
-        BuyByRupeeAmountDialog(
-            product = rupeeTarget,
+        val currentEntry = cartMap[rupeeTarget.id]
+        val currentCartQty = currentEntry?.quantity ?: 0.0
+        SharedBuyByRupeeDialog(
+            itemName = rupeeTarget.nameUrdu.ifBlank { rupeeTarget.nameEnglish },
+            unit = rupeeTarget.unit,
+            unitPrice = currentEntry?.effectivePrice ?: rupeeTarget.sellingPrice,
             language = language,
             currentCartQty = currentCartQty,
-            onAddCalculatedWeight = { exactWeight, replaceExisting ->
+            onApplyRupeeWeight = { exactWeight, replaceExisting ->
+                focusedProductId = rupeeTarget.id
                 if (replaceExisting && currentCartQty > 0.0) onSetCartItemQuantity(rupeeTarget.id, exactWeight)
                 else onAddProductToCart(rupeeTarget, exactWeight)
                 rupeeCalcProduct = null
@@ -597,10 +624,14 @@ private fun BillingProductRow(
     product: Product,
     language: AppLanguage,
     cartQty: Double,
+    activeUnitPrice: Double,
     lineTotal: Double,
+    isFocused: Boolean,
+    onSelectFocus: () -> Unit,
     onIncrement: () -> Unit,
     onDecrement: () -> Unit,
     onSetQuickWeight: (Double) -> Unit,
+    onSelectRupeeAmount: (Int) -> Unit,
     onOpenCustomWeight: () -> Unit,
     onOpenRupeeCalculator: () -> Unit
 ) {
@@ -611,9 +642,13 @@ private fun BillingProductRow(
     val willDropBelowThreshold = cartQty > 0.0 && !isLowStock && product.lowStockThreshold > 0.0 && projectedAfterCart <= product.lowStockThreshold
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onSelectFocus() }
+            .testTag("billing_product_card_${product.id}"),
         shape = RoundedCornerShape(14.dp),
         border = when {
+            isFocused -> BorderStroke(2.dp, BillingCobalt)
             isOutOfStock -> BorderStroke(1.2.dp, UdharCrimson.copy(alpha = 0.75f))
             isLowStock || willDropBelowThreshold -> BorderStroke(1.2.dp, WarningAmber.copy(alpha = 0.75f))
             else -> null
@@ -653,7 +688,7 @@ private fun BillingProductRow(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "${formatPkr(product.sellingPrice, language)} / ${unitLabel(product.unit, language)}",
+                            text = "${formatPkr(activeUnitPrice, language)} / ${unitLabel(product.unit, language)}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary
@@ -700,129 +735,21 @@ private fun BillingProductRow(
                 }
             }
 
-            if (isWeight) {
-                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
-                    QUICK_WEIGHT_PRESETS.forEach { preset ->
-                        val isSelected = cartQty > 0.0 && abs(cartQty - preset.weight) < 0.001
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { onSetQuickWeight(preset.weight) },
-                            label = { Text(preset.labelFor(product.unit, language), style = MaterialTheme.typography.labelSmall) }
-                        )
-                    }
-                    FilterChip(
-                        selected = false,
-                        onClick = onOpenCustomWeight,
-                        label = { Text(language.pick("کسٹم وزن", "Custom"), style = MaterialTheme.typography.labelSmall) }
-                    )
-                    if (product.sellingPrice > 0.0) {
-                        FilterChip(
-                            selected = false,
-                            onClick = onOpenRupeeCalculator,
-                            label = { Text(language.pick("رقم سے وزن", "By Rs."), style = MaterialTheme.typography.labelSmall) }
-                        )
-                    }
-                }
-            }
+            InlineQuickMeasureAndRupeeStrip(
+                unit = product.unit,
+                unitPrice = activeUnitPrice,
+                currentQty = cartQty,
+                currentLineTotal = lineTotal,
+                accentColor = BillingCobalt,
+                language = language,
+                onSelectWeight = onSetQuickWeight,
+                onSelectRupeeAmount = onSelectRupeeAmount,
+                onOpenCustomWeight = onOpenCustomWeight,
+                onOpenCustomRupee = onOpenRupeeCalculator,
+                testTagPrefix = "billing_item_${product.id}"
+            )
         }
     }
-}
-@Composable
-private fun CustomWeightDialog(
-    product: Product,
-    language: AppLanguage,
-    currentCartQty: Double,
-    onApplyWeight: (Double) -> Unit,
-    onSwitchToRupeeCalc: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val isWeight = product.isWeightBased()
-    val isKg = product.unit.equals("kg", ignoreCase = true)
-    var inputInGrams by remember { mutableStateOf(false) }
-    var qtyText by remember { mutableStateOf(if (currentCartQty > 0.0) formatExactQty(currentCartQty) else "") }
-
-    val parsedInput = qtyText.toDoubleOrNull() ?: 0.0
-    val finalWeight = if (isWeight && inputInGrams) parsedInput / 1000.0 else parsedInput
-    val validWeight = finalWeight >= 0.001
-    val previewTotal = roundMoney(finalWeight * product.sellingPrice)
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (isWeight) language.pick("کسٹم وزن درج کریں", "Enter Custom Weight") else language.pick("مقدار درج کریں", "Enter Quantity"), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("${product.nameUrdu.ifBlank { product.nameEnglish }} • ${formatPkr(product.sellingPrice, language)} /${unitLabel(product.unit, language)}", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                if (isWeight) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = !inputInGrams, onClick = { inputInGrams = false }, label = { Text(if (isKg) "kg" else "L") }, modifier = Modifier.weight(1f))
-                        FilterChip(selected = inputInGrams, onClick = { inputInGrams = true }, label = { Text(if (isKg) "g" else "ml") }, modifier = Modifier.weight(1f))
-                    }
-                }
-                OutlinedTextField(
-                    value = qtyText,
-                    onValueChange = { raw -> qtyText = raw.filter { it.isDigit() || it == '.' } },
-                    label = { Text(language.pick("مقدار / وزن", "Quantity / Weight")) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (validWeight) {
-                    Text("${language.pick("بل کی رقم:", "Total:")} ${formatPkr(previewTotal, language)}", fontWeight = FontWeight.Bold, color = ProfitGreen)
-                }
-                if (isWeight && product.sellingPrice > 0.0) {
-                    TextButton(onClick = onSwitchToRupeeCalc) { Text(language.pick("رقم کے حساب سے دیں", "Buy by Rs. Amount")) }
-                }
-            }
-        },
-        confirmButton = { Button(onClick = { onApplyWeight(finalWeight) }, enabled = validWeight) { Text(language.pick("شامل کریں", "Apply")) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(language.pick("منسوخ", "Cancel")) } }
-    )
-}
-
-@Composable
-private fun BuyByRupeeAmountDialog(
-    product: Product,
-    language: AppLanguage,
-    currentCartQty: Double,
-    onAddCalculatedWeight: (exactWeight: Double, replaceExisting: Boolean) -> Unit,
-    onDismiss: () -> Unit
-) {
-    var amountStr by remember { mutableStateOf("") }
-    val amountPkr = amountStr.toDoubleOrNull() ?: 0.0
-    val ratePerUnit = product.sellingPrice
-    val isValid = amountPkr > 0.0 && ratePerUnit > 0.0
-    val exactWeight = if (isValid) (amountPkr / ratePerUnit).coerceAtLeast(0.001) else 0.0
-    val isKg = product.unit.equals("kg", ignoreCase = true)
-    val gramsOrMl = round(exactWeight * 1000.0).toLong()
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(language.pick("رقم کے حساب سے دیں", "Buy by Rupee Amount"), fontWeight = FontWeight.Bold) },
-        text = {
-            Column(modifier = Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    QUICK_RUPEE_AMOUNTS.forEach { presetAmt ->
-                        FilterChip(selected = abs(amountPkr - presetAmt.toDouble()) < 0.01, onClick = { amountStr = presetAmt.toString() }, label = { Text("Rs. $presetAmt", style = MaterialTheme.typography.labelSmall) })
-                    }
-                }
-                OutlinedTextField(
-                    value = amountStr,
-                    onValueChange = { raw -> amountStr = raw.filter { it.isDigit() || it == '.' } },
-                    label = { Text(language.pick("مطلوبہ رقم (روپے)", "Enter PKR Amount")) },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (isValid) {
-                    Text("${language.pick("صحیح وزن:", "Weight:")} ${formatExactQty(exactWeight)} ${unitLabel(product.unit, language)} ($gramsOrMl${if (isKg) "g" else "ml"})", fontWeight = FontWeight.Bold, color = ProfitGreen)
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onAddCalculatedWeight(exactWeight, currentCartQty > 0.0) }, enabled = isValid) { Text(language.pick("شامل کریں", "Add")) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(language.pick("منسوخ", "Cancel")) } }
-    )
 }
 
 @Composable

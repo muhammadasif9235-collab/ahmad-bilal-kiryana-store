@@ -539,11 +539,13 @@ private fun EditableRationCartItemRow(
     onRemove: () -> Unit
 ) {
     var qtyText by remember(cartItem.item.id, cartItem.quantity) {
-        mutableStateOf(formatEditorNum(cartItem.quantity))
+        mutableStateOf(QuickMeasureCalculator.formatExactQty3(cartItem.quantity))
     }
     var rateText by remember(cartItem.item.id, cartItem.effectivePrice) {
         mutableStateOf(formatEditorNum(cartItem.effectivePrice))
     }
+    var showCustomWeight by remember { mutableStateOf(false) }
+    var showRupeeDialog by remember { mutableStateOf(false) }
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -569,7 +571,7 @@ private fun EditableRationCartItemRow(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${formatQty(cartItem.quantity)} ${unitLabel(cartItem.item.unit, language)} × ${cartItem.effectivePrice.toLong()} = ${formatPkr(cartItem.lineTotal, language)}",
+                        text = "${QuickMeasureCalculator.formatExactQty3(cartItem.quantity)} ${unitLabel(cartItem.item.unit, language)} × ${cartItem.effectivePrice.toLong()} = ${formatPkr(cartItem.lineTotal, language)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = EmeraldPrimary,
                         fontWeight = FontWeight.SemiBold
@@ -618,6 +620,62 @@ private fun EditableRationCartItemRow(
                     modifier = Modifier.weight(1f)
                 )
             }
+            InlineQuickMeasureAndRupeeStrip(
+                unit = cartItem.item.unit,
+                unitPrice = cartItem.effectivePrice,
+                currentQty = cartItem.quantity,
+                currentLineTotal = cartItem.lineTotal,
+                accentColor = EmeraldPrimary,
+                language = language,
+                onSelectWeight = { weight ->
+                    onUpdate(cartItem.copy(quantity = weight))
+                },
+                onSelectRupeeAmount = { amountPkr ->
+                    val exactWeight = QuickMeasureCalculator.quantityForRupeeAmount(
+                        amountPkr.toDouble(),
+                        cartItem.effectivePrice
+                    )
+                    if (exactWeight > 0.0) {
+                        onUpdate(cartItem.copy(quantity = exactWeight))
+                    }
+                },
+                onOpenCustomWeight = { showCustomWeight = true },
+                onOpenCustomRupee = { showRupeeDialog = true }
+            )
         }
+    }
+
+    if (showCustomWeight) {
+        SharedCustomWeightDialog(
+            itemName = if (language == AppLanguage.URDU) cartItem.item.nameUrdu.ifBlank { cartItem.item.nameEnglish } else cartItem.item.nameEnglish.ifBlank { cartItem.item.nameUrdu },
+            unit = cartItem.item.unit,
+            unitPrice = cartItem.effectivePrice,
+            language = language,
+            currentCartQty = cartItem.quantity,
+            onApplyWeight = { weight ->
+                if (weight <= 0.0) onRemove() else onUpdate(cartItem.copy(quantity = weight))
+                showCustomWeight = false
+            },
+            onSwitchToRupeeCalc = {
+                showCustomWeight = false
+                showRupeeDialog = true
+            },
+            onDismiss = { showCustomWeight = false }
+        )
+    }
+
+    if (showRupeeDialog) {
+        SharedBuyByRupeeDialog(
+            itemName = if (language == AppLanguage.URDU) cartItem.item.nameUrdu.ifBlank { cartItem.item.nameEnglish } else cartItem.item.nameEnglish.ifBlank { cartItem.item.nameUrdu },
+            unit = cartItem.item.unit,
+            unitPrice = cartItem.effectivePrice,
+            language = language,
+            currentCartQty = cartItem.quantity,
+            onApplyRupeeWeight = { exactWeight, _ ->
+                onUpdate(cartItem.copy(quantity = exactWeight))
+                showRupeeDialog = false
+            },
+            onDismiss = { showRupeeDialog = false }
+        )
     }
 }

@@ -87,8 +87,13 @@ import com.example.i18n.formatPkr
 import com.example.i18n.formatQty
 import com.example.i18n.pick
 import com.example.i18n.unitLabel
+import com.example.ui.components.InlineQuickMeasureAndRupeeStrip
 import com.example.ui.components.LtrCodeOutlinedTextField
 import com.example.ui.components.LtrCodeText
+import com.example.ui.components.PinnedBottomQuickMeasureBar
+import com.example.ui.components.QuickMeasureCalculator
+import com.example.ui.components.SharedBuyByRupeeDialog
+import com.example.ui.components.SharedCustomWeightDialog
 import com.example.ui.theme.EmeraldPrimary
 import com.example.ui.theme.EmeraldPrimaryDark
 import com.example.ui.theme.GoldShimmer
@@ -127,6 +132,8 @@ fun MaryamRationBillingPage(
     var showQuotaEditorDialog by remember { mutableStateOf(false) }
     var editingPriceItem by remember { mutableStateOf<RationCartItem?>(null) }
     var editingQtyItem by remember { mutableStateOf<RationCartItem?>(null) }
+    var rupeeCalcItem by remember { mutableStateOf<RationCardItem?>(null) }
+    var focusedItemId by remember { mutableStateOf<String?>(null) }
 
     val cartItems = draft.cartItems
     val cartMap = remember(cartItems) { cartItems.associateBy { it.item.id } }
@@ -136,6 +143,9 @@ fun MaryamRationBillingPage(
         val existingIds = rationItems.map { it.id }.toSet()
         val extraFromDraft = cartItems.map { it.item }.filter { it.id !in existingIds }
         rationItems + extraFromDraft
+    }
+    val focusedItem = remember(focusedItemId, catalogPlusDraftItems) {
+        focusedItemId?.let { id -> catalogPlusDraftItems.firstOrNull { it.id == id } }
     }
 
     val filteredItems = remember(catalogPlusDraftItems, searchQuery, showOnlySelected, cartMap) {
@@ -495,11 +505,13 @@ fun MaryamRationBillingPage(
                         val inCartQty = cartEntry?.quantity ?: 0.0
                         val activeUnitPrice = cartEntry?.effectivePrice ?: item.price
                         val hasCustomPrice = cartEntry?.customUnitPrice != null
+                        val isFocused = focusedItemId == item.id
 
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onAddOrIncrementCart(item, 1.0) },
+                                .clickable { focusedItemId = item.id }
+                                .testTag("ration_item_card_${item.id}"),
                             shape = RoundedCornerShape(14.dp),
                             colors = CardDefaults.cardColors(
                                 containerColor = if (inCartQty > 0.0) {
@@ -508,140 +520,211 @@ fun MaryamRationBillingPage(
                                     MaterialTheme.colorScheme.surface.copy(alpha = 0.96f)
                                 }
                             ),
-                            border = if (inCartQty > 0.0) {
-                                BorderStroke(1.6.dp, RationImperialGreen)
-                            } else {
-                                BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+                            border = when {
+                                isFocused -> BorderStroke(2.dp, GoldShimmer)
+                                inCartQty > 0.0 -> BorderStroke(1.6.dp, RationImperialGreen)
+                                else -> BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
                             },
-                            elevation = CardDefaults.cardElevation(defaultElevation = if (inCartQty > 0.0) 3.dp else 1.dp)
+                            elevation = CardDefaults.cardElevation(defaultElevation = if (isFocused || inCartQty > 0.0) 3.dp else 1.dp)
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(7.dp)
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.nameUrdu.ifBlank { item.nameEnglish },
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (item.nameEnglish.isNotBlank() && item.nameUrdu.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = item.nameEnglish,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            text = item.nameUrdu.ifBlank { item.nameEnglish },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                    }
-                                    val linkedProd = productsById[item.id]
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = "${formatPkr(activeUnitPrice, language)} / ${unitLabel(item.unit, language)}",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (hasCustomPrice) SaffronSecondary else RationImperialGreen
-                                        )
-                                        if (linkedProd != null) {
+                                        if (item.nameEnglish.isNotBlank() && item.nameUrdu.isNotBlank()) {
                                             Text(
-                                                text = "• ${language.pick("اسٹاک", "Stock")}: ${formatQty(linkedProd.stockQty)}",
+                                                text = item.nameEnglish,
                                                 style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = if (linkedProd.isOutOfStock()) UdharCrimson else MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        if (cartEntry != null && inCartQty > 0.0) {
+                                        val linkedProd = productsById[item.id]
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
                                             Text(
-                                                text = "= ${formatPkr(cartEntry.lineTotal, language)}",
+                                                text = "${formatPkr(activeUnitPrice, language)} / ${unitLabel(item.unit, language)}",
                                                 style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = ProfitGreen
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (hasCustomPrice) SaffronSecondary else RationImperialGreen
                                             )
+                                            if (linkedProd != null) {
+                                                Text(
+                                                    text = "• ${language.pick("اسٹاک", "Stock")}: ${QuickMeasureCalculator.formatExactQty3(linkedProd.stockQty)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (linkedProd.isOutOfStock()) UdharCrimson else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            if (cartEntry != null && inCartQty > 0.0) {
+                                                Text(
+                                                    text = "= ${formatPkr(cartEntry.lineTotal, language)}",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = ProfitGreen
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        if (cartEntry != null) {
+                                            IconButton(
+                                                onClick = { editingPriceItem = cartEntry },
+                                                modifier = Modifier.size(40.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.PriceChange,
+                                                    contentDescription = language.pick("ریٹ تبدیل کریں", "Edit Unit Price"),
+                                                    tint = SaffronSecondary,
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                            }
+                                            FilledTonalIconButton(
+                                                onClick = {
+                                                    focusedItemId = item.id
+                                                    val step = if (QuickMeasureCalculator.isWeightOrVolumeUnit(item.unit)) 0.25 else 1.0
+                                                    onAddOrIncrementCart(item, -step)
+                                                },
+                                                modifier = Modifier.size(40.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Remove,
+                                                    contentDescription = language.pick("کم کریں", "Decrease"),
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                            Surface(
+                                                onClick = {
+                                                    focusedItemId = item.id
+                                                    editingQtyItem = cartEntry
+                                                },
+                                                color = RationImperialGreen,
+                                                shape = RoundedCornerShape(50.dp),
+                                                modifier = Modifier.height(36.dp)
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier.padding(horizontal = 12.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = QuickMeasureCalculator.formatExactQty3(inCartQty),
+                                                        color = Color.White,
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        fontWeight = FontWeight.ExtraBold
+                                                    )
+                                                }
+                                            }
+                                            FilledIconButton(
+                                                onClick = {
+                                                    focusedItemId = item.id
+                                                    onAddOrIncrementCart(item, 1.0)
+                                                },
+                                                colors = IconButtonDefaults.filledIconButtonColors(containerColor = RationImperialGreen),
+                                                modifier = Modifier.size(40.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Add,
+                                                    contentDescription = language.pick("بڑھائیں", "Increase"),
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        } else {
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    focusedItemId = item.id
+                                                    onAddOrIncrementCart(item, 1.0)
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                                                shape = RoundedCornerShape(12.dp),
+                                                modifier = Modifier.height(42.dp)
+                                            ) {
+                                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(language.pick("شامل", "Add"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            }
                                         }
                                     }
                                 }
 
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    if (cartEntry != null) {
-                                        IconButton(
-                                            onClick = { editingPriceItem = cartEntry },
-                                            modifier = Modifier.size(40.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.PriceChange,
-                                                contentDescription = language.pick("ریٹ تبدیل کریں", "Edit Unit Price"),
-                                                tint = SaffronSecondary,
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                        FilledTonalIconButton(
-                                            onClick = { onAddOrIncrementCart(item, -1.0) },
-                                            modifier = Modifier.size(40.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Remove,
-                                                contentDescription = language.pick("کم کریں", "Decrease"),
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                        Surface(
-                                            onClick = { editingQtyItem = cartEntry },
-                                            color = RationImperialGreen,
-                                            shape = RoundedCornerShape(50.dp),
-                                            modifier = Modifier.height(36.dp)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier.padding(horizontal = 12.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Text(
-                                                    text = formatQty(inCartQty),
-                                                    color = Color.White,
-                                                    style = MaterialTheme.typography.labelLarge,
-                                                    fontWeight = FontWeight.ExtraBold
-                                                )
-                                            }
-                                        }
-                                        FilledIconButton(
-                                            onClick = { onAddOrIncrementCart(item, 1.0) },
-                                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = RationImperialGreen),
-                                            modifier = Modifier.size(40.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Add,
-                                                contentDescription = language.pick("بڑھائیں", "Increase"),
-                                                tint = Color.White,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                    } else {
-                                        FilledTonalButton(
-                                            onClick = { onAddOrIncrementCart(item, 1.0) },
-                                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                                            shape = RoundedCornerShape(12.dp),
-                                            modifier = Modifier.height(42.dp)
-                                        ) {
-                                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(language.pick("شامل", "Add"), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                        }
-                                    }
-                                }
+                                InlineQuickMeasureAndRupeeStrip(
+                                    unit = item.unit,
+                                    unitPrice = activeUnitPrice,
+                                    currentQty = inCartQty,
+                                    currentLineTotal = cartEntry?.lineTotal ?: 0.0,
+                                    accentColor = RationImperialGreen,
+                                    language = language,
+                                    onSelectWeight = { selectedWeight ->
+                                        focusedItemId = item.id
+                                        onSetCartQuantity(item, selectedWeight)
+                                    },
+                                    onSelectRupeeAmount = { amountPkr ->
+                                        focusedItemId = item.id
+                                        val exactWeight = QuickMeasureCalculator.quantityForRupeeAmount(amountPkr.toDouble(), activeUnitPrice)
+                                        if (exactWeight > 0.0) onSetCartQuantity(item, exactWeight)
+                                    },
+                                    onOpenCustomWeight = {
+                                        focusedItemId = item.id
+                                        editingQtyItem = cartEntry ?: RationCartItem(item = item, quantity = inCartQty)
+                                    },
+                                    onOpenCustomRupee = {
+                                        focusedItemId = item.id
+                                        rupeeCalcItem = item
+                                    },
+                                    testTagPrefix = "ration_item_${item.id}"
+                                )
                             }
                         }
                     }
                 }
+            }
+
+            if (focusedItem != null) {
+                val focusedEntry = cartMap[focusedItem.id]
+                val focusedPrice = focusedEntry?.effectivePrice ?: focusedItem.price
+                PinnedBottomQuickMeasureBar(
+                    itemName = focusedItem.nameUrdu.ifBlank { focusedItem.nameEnglish },
+                    unit = focusedItem.unit,
+                    unitPrice = focusedPrice,
+                    currentQty = focusedEntry?.quantity ?: 0.0,
+                    currentLineTotal = focusedEntry?.lineTotal ?: 0.0,
+                    accentColor = RationImperialGreen,
+                    language = language,
+                    onSelectWeight = { weight -> onSetCartQuantity(focusedItem, weight) },
+                    onSelectRupeeAmount = { amountPkr ->
+                        val exactWeight = QuickMeasureCalculator.quantityForRupeeAmount(amountPkr.toDouble(), focusedPrice)
+                        if (exactWeight > 0.0) onSetCartQuantity(focusedItem, exactWeight)
+                    },
+                    onOpenCustomWeight = {
+                        editingQtyItem = focusedEntry ?: RationCartItem(item = focusedItem, quantity = 0.0)
+                    },
+                    onOpenCustomRupee = { rupeeCalcItem = focusedItem },
+                    onRemoveItem = { onSetCartQuantity(focusedItem, 0.0) },
+                    onCloseBar = { focusedItemId = null },
+                    testTagPrefix = "ration"
+                )
             }
 
             // 4. Dedicated Pinned Checkout & Totals Bar (Always visible, no bottom sheet)
@@ -809,58 +892,51 @@ fun MaryamRationBillingPage(
         )
     }
 
-    // Custom Quantity Dialog (supports decimals like 0.5, 1.5, 2.5)
+    // Custom Quantity Dialog (supports ادھ پاؤ, پاؤ, آدھا کلو, تین پاؤ & decimals)
     val qtyTarget = editingQtyItem
     if (qtyTarget != null) {
-        var qtyStr by remember(qtyTarget) { mutableStateOf(formatQty(qtyTarget.quantity)) }
-        AlertDialog(
-            onDismissRequest = { editingQtyItem = null },
-            title = { Text(language.pick("مقدار تبدیل کریں", "Set Quantity"), fontWeight = FontWeight.Bold) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "${qtyTarget.item.nameUrdu.ifBlank { qtyTarget.item.nameEnglish }} (${unitLabel(qtyTarget.item.unit, language)})",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    OutlinedTextField(
-                        value = qtyStr,
-                        onValueChange = { qtyStr = it.filter { c -> c.isDigit() || c == '.' } },
-                        label = { Text(language.pick("مقدار (0 لکھنے سے ختم ہو جائے گا)", "Quantity (0 to remove)")) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(0.5, 1.0, 2.0, 3.0, 5.0, 10.0).forEach { preset ->
-                            FilterChip(
-                                selected = qtyStr.toDoubleOrNull() == preset,
-                                onClick = { qtyStr = formatQty(preset) },
-                                label = { Text(formatQty(preset)) }
-                            )
-                        }
-                    }
-                }
+        SharedCustomWeightDialog(
+            itemName = qtyTarget.item.nameUrdu.ifBlank { qtyTarget.item.nameEnglish },
+            unit = qtyTarget.item.unit,
+            unitPrice = qtyTarget.effectivePrice,
+            language = language,
+            currentCartQty = qtyTarget.quantity,
+            onApplyWeight = { newQty ->
+                focusedItemId = qtyTarget.item.id
+                onSetCartQuantity(qtyTarget.item, newQty)
+                editingQtyItem = null
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val parsed = qtyStr.toDoubleOrNull()
-                        if (parsed != null) {
-                            onSetCartQuantity(qtyTarget.item, parsed)
-                        }
-                        editingQtyItem = null
-                    }
-                ) { Text(language.pick("محفوظ کریں", "Save")) }
+            onSwitchToRupeeCalc = {
+                val targetItem = qtyTarget.item
+                editingQtyItem = null
+                rupeeCalcItem = targetItem
             },
-            dismissButton = {
-                TextButton(onClick = { editingQtyItem = null }) {
-                    Text(language.pick("منسوخ", "Cancel"))
+            onDismiss = { editingQtyItem = null }
+        )
+    }
+
+    // Buy by Rupee Amount Dialog (e.g. Rs. 50 / 100 / 200 / 300 / 400 -> exact weight)
+    val rupeeTarget = rupeeCalcItem
+    if (rupeeTarget != null) {
+        val currentEntry = cartMap[rupeeTarget.id]
+        val currentCartQty = currentEntry?.quantity ?: 0.0
+        val unitRate = currentEntry?.effectivePrice ?: rupeeTarget.price
+        SharedBuyByRupeeDialog(
+            itemName = rupeeTarget.nameUrdu.ifBlank { rupeeTarget.nameEnglish },
+            unit = rupeeTarget.unit,
+            unitPrice = unitRate,
+            language = language,
+            currentCartQty = currentCartQty,
+            onApplyRupeeWeight = { exactWeight, replaceExisting ->
+                focusedItemId = rupeeTarget.id
+                if (replaceExisting || currentCartQty <= 0.0) {
+                    onSetCartQuantity(rupeeTarget, exactWeight)
+                } else {
+                    onAddOrIncrementCart(rupeeTarget, exactWeight)
                 }
-            }
+                rupeeCalcItem = null
+            },
+            onDismiss = { rupeeCalcItem = null }
         )
     }
 
