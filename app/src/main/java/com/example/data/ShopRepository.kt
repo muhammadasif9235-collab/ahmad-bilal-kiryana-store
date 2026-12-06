@@ -152,28 +152,97 @@ class ShopRepository(
         }
     }
 
-    suspend fun seedMaryamRationItemsIfEmpty(): Result<Int> {
+    suspend fun seedMaryamRationItemsIfEmpty(seedDefaultItemsIfNeeded: Boolean = true): Result<Int> {
         return try {
-            if (dao.countRationCardItems() > 0) return Result.success(0)
             val now = System.currentTimeMillis()
-            val entities = MaryamRationCatalogData.defaultItems.map { seed ->
-                RationCardItemEntity(
-                    id = seed.docId,
-                    nameUrdu = seed.nameUrdu,
-                    nameEnglish = seed.nameEnglish,
-                    unit = seed.unit,
-                    price = seed.price,
-                    sortOrder = seed.sortOrder,
-                    createdAtMs = now,
-                    updatedAtMs = now
-                )
+            var mergedCount = 0
+            localDb.withTransaction {
+                val existingProducts = dao.getAllProductsOnce().toMutableList()
+                val legacyRationItems = dao.getAllRationCardItemsOnce()
+                val defaultSeedIds = MaryamRationCatalogData.defaultItems.associateBy { it.docId }
+
+                val sourceItems = buildList {
+                    addAll(legacyRationItems.map { it to true })
+                    if (seedDefaultItemsIfNeeded) {
+                        val legacyIds = legacyRationItems.map { it.id }.toSet()
+                        MaryamRationCatalogData.defaultItems
+                            .filter { it.docId !in legacyIds }
+                            .forEach { seed ->
+                                add(
+                                    RationCardItemEntity(
+                                        id = seed.docId,
+                                        nameUrdu = seed.nameUrdu,
+                                        nameEnglish = seed.nameEnglish,
+                                        unit = seed.unit,
+                                        price = seed.price,
+                                        sortOrder = seed.sortOrder,
+                                        createdAtMs = now,
+                                        updatedAtMs = now
+                                    ) to false
+                                )
+                            }
+                    }
+                }
+
+                for ((src, fromLegacyTable) in sourceItems) {
+                    val aliasProdId = RATION_TO_PRODUCT_ID_ALIAS[src.id]
+                    val normUrdu = src.nameUrdu.trim().lowercase()
+                    val normEng = src.nameEnglish.trim().lowercase()
+
+                    val matchedIdx = existingProducts.indexOfFirst { p ->
+                        p.id == src.id ||
+                            (aliasProdId != null && p.id == aliasProdId) ||
+                            (normUrdu.isNotBlank() && p.nameUrdu.trim().lowercase() == normUrdu) ||
+                            (normEng.isNotBlank() && p.nameEnglish.trim().lowercase() == normEng)
+                    }
+
+                    if (matchedIdx >= 0) {
+                        val existingProd = existingProducts[matchedIdx]
+                        val isCustomOrEditedLegacy = fromLegacyTable &&
+                            defaultSeedIds[src.id]?.price?.let { kotlin.math.abs(it - src.price) > 0.01 } != false
+                        if (existingProd.sellingPrice <= 0.0 && src.price > 0.0) {
+                            val updated = existingProd.copy(
+                                sellingPrice = src.price,
+                                autoPriceEnabled = if (isCustomOrEditedLegacy) false else existingProd.autoPriceEnabled,
+                                updatedAtMs = maxOf(existingProd.updatedAtMs, now)
+                            )
+                            dao.upsertProduct(updated)
+                            existingProducts[matchedIdx] = updated
+                            mergedCount++
+                        }
+                    } else {
+                        val inferredCategory = inferCategoryFromName(src.nameUrdu, src.nameEnglish).name
+                        val created = ProductEntity(
+                            id = src.id,
+                            nameUrdu = src.nameUrdu.trim().take(120),
+                            nameEnglish = src.nameEnglish.trim().ifBlank { src.nameUrdu.trim() }.take(120),
+                            category = inferredCategory,
+                            unit = src.unit.trim().ifBlank { "kg" }.take(30),
+                            costPrice = 0.0,
+                            sellingPrice = src.price.coerceIn(0.0, 1_000_000.0),
+                            marginPercent = 8.0,
+                            autoPriceEnabled = false,
+                            stockQty = 0.0,
+                            lowStockThreshold = 5.0,
+                            barcode = "",
+                            createdAtMs = src.createdAtMs.takeIf { it > 0L } ?: now,
+                            updatedAtMs = src.updatedAtMs.takeIf { it > 0L } ?: now
+                        )
+                        dao.upsertProduct(created)
+                        existingProducts.add(created)
+                        mergedCount++
+                    }
+                }
+
+                for (legacy in legacyRationItems) {
+                    dao.deleteRationCardItemById(legacy.id)
+                }
             }
-            dao.upsertRationCardItems(entities)
-            Result.success(entities.size)
+            Result.success(mergedCount)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to seed Maryam Ration items", e)
+            Log.e(TAG, "Failed to sync unified POS & Stock items", e)
             Result.failure(e)
         }
     }
@@ -267,25 +336,31 @@ class ShopRepository(
         return try {
             val now = System.currentTimeMillis()
             val id = existingId?.takeIf { it.isNotBlank() } ?: newId()
-            val existing = if (!existingId.isNullOrBlank()) dao.getProductById(id) else null
-            dao.upsertProduct(
-                ProductEntity(
-                    id = id,
-                    nameUrdu = cleanUrdu,
-                    nameEnglish = cleanEng,
-                    category = category.name,
-                    unit = cleanUnit,
-                    costPrice = safeCost,
-                    sellingPrice = computedSelling,
-                    marginPercent = safeMargin,
-                    autoPriceEnabled = autoPriceEnabled,
-                    stockQty = safeStock,
-                    lowStockThreshold = safeLow,
-                    barcode = cleanBarcode,
-                    createdAtMs = existing?.createdAtMs ?: now,
-                    updatedAtMs = now
+            localDb.withTransaction {
+                val existing = if (!existingId.isNullOrBlank()) dao.getProductById(id) else null
+                dao.upsertProduct(
+                    ProductEntity(
+                        id = id,
+                        nameUrdu = cleanUrdu,
+                        nameEnglish = cleanEng,
+                        category = category.name,
+                        unit = cleanUnit,
+                        costPrice = safeCost,
+                        sellingPrice = computedSelling,
+                        marginPercent = safeMargin,
+                        autoPriceEnabled = autoPriceEnabled,
+                        stockQty = safeStock,
+                        lowStockThreshold = safeLow,
+                        barcode = cleanBarcode,
+                        createdAtMs = existing?.createdAtMs ?: now,
+                        updatedAtMs = now
+                    )
                 )
-            )
+                dao.deleteRationCardItemById(id)
+                PRODUCT_TO_RATION_ID_ALIASES[id]?.forEach { aliasId ->
+                    dao.deleteRationCardItemById(aliasId)
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -298,7 +373,13 @@ class ShopRepository(
     suspend fun deleteProduct(productId: String): Result<Unit> {
         return try {
             require(productId.isNotBlank())
-            dao.deleteProductById(productId)
+            localDb.withTransaction {
+                dao.deleteProductById(productId)
+                dao.deleteRationCardItemById(productId)
+                PRODUCT_TO_RATION_ID_ALIASES[productId]?.forEach { aliasId ->
+                    dao.deleteRationCardItemById(aliasId)
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1270,7 +1351,7 @@ class ShopRepository(
         }
     }
 
-    // --- MARYAM NAWAZ RATION CARD ---
+    // --- MARYAM NAWAZ RATION CARD (Unified with Stock Catalog) ---
 
     suspend fun saveRationCardItem(
         existingId: String?,
@@ -1285,28 +1366,50 @@ class ShopRepository(
         val cleanEng = nameEnglish.trim().ifBlank { cleanUrdu }.take(120)
         val cleanUnit = unit.trim().ifBlank { "kg" }.take(30)
         val safePrice = price.coerceIn(0.0, 1_000_000.0)
-        val safeOrder = sortOrder.coerceIn(0, 10_000)
-        val id = existingId?.takeIf { it.isNotBlank() } ?: newId()
+        val rawId = existingId?.takeIf { it.isNotBlank() } ?: newId()
         val now = System.currentTimeMillis()
 
         return try {
-            dao.upsertRationCardItem(
-                RationCardItemEntity(
-                    id = id,
-                    nameUrdu = cleanUrdu,
-                    nameEnglish = cleanEng,
-                    unit = cleanUnit,
-                    price = safePrice,
-                    sortOrder = safeOrder,
-                    createdAtMs = now,
-                    updatedAtMs = now
+            localDb.withTransaction {
+                val directExisting = if (!existingId.isNullOrBlank()) dao.getProductById(rawId) else null
+                val aliasProdId = if (directExisting == null && !existingId.isNullOrBlank()) {
+                    RATION_TO_PRODUCT_ID_ALIAS[rawId]
+                } else null
+                val aliasExisting = aliasProdId?.let { dao.getProductById(it) }
+                val existingProduct = directExisting ?: aliasExisting
+                val targetId = existingProduct?.id ?: rawId
+
+                val categoryName = existingProduct?.category
+                    ?: inferCategoryFromName(cleanUrdu, cleanEng).name
+
+                dao.upsertProduct(
+                    ProductEntity(
+                        id = targetId,
+                        nameUrdu = cleanUrdu,
+                        nameEnglish = cleanEng,
+                        category = categoryName,
+                        unit = cleanUnit,
+                        costPrice = existingProduct?.costPrice ?: 0.0,
+                        sellingPrice = safePrice,
+                        marginPercent = existingProduct?.marginPercent ?: 8.0,
+                        autoPriceEnabled = false,
+                        stockQty = existingProduct?.stockQty ?: 0.0,
+                        lowStockThreshold = existingProduct?.lowStockThreshold ?: 5.0,
+                        barcode = existingProduct?.barcode ?: "",
+                        createdAtMs = existingProduct?.createdAtMs ?: now,
+                        updatedAtMs = now
+                    )
                 )
-            )
+                dao.deleteRationCardItemById(rawId)
+                if (targetId != rawId) {
+                    dao.deleteRationCardItemById(targetId)
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error saving ration card item", e)
+            Log.e(TAG, "Error saving unified POS/Stock item", e)
             Result.failure(e)
         }
     }
@@ -1314,12 +1417,19 @@ class ShopRepository(
     suspend fun deleteRationCardItem(itemId: String): Result<Unit> {
         return try {
             require(itemId.isNotBlank())
-            dao.deleteRationCardItemById(itemId)
+            localDb.withTransaction {
+                dao.deleteRationCardItemById(itemId)
+                dao.deleteProductById(itemId)
+                RATION_TO_PRODUCT_ID_ALIAS[itemId]?.let { aliasId ->
+                    dao.deleteProductById(aliasId)
+                    dao.deleteRationCardItemById(aliasId)
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Error deleting ration card item", e)
+            Log.e(TAG, "Error deleting unified POS/Stock item", e)
             Result.failure(e)
         }
     }
@@ -1413,14 +1523,32 @@ class ShopRepository(
                 )
                 val allProducts = dao.getAllProductsOnce()
                 for (ci in cartItems.take(100)) {
-                    val matchedProd = allProducts.firstOrNull { p ->
-                        p.nameUrdu.equals(ci.item.nameUrdu, ignoreCase = true) ||
-                            p.nameEnglish.equals(ci.item.nameEnglish, ignoreCase = true) ||
-                            p.nameUrdu.contains(ci.item.nameUrdu.substringBefore("(").trim(), ignoreCase = true)
-                    }
+                    val matchedProd = findProductForOrderOrRationItem(
+                        allProducts = allProducts,
+                        itemId = ci.item.id,
+                        nameUrdu = ci.item.nameUrdu,
+                        nameEnglish = ci.item.nameEnglish
+                    )
                     if (matchedProd != null) {
-                        val updatedQty = (matchedProd.stockQty - ci.quantity).coerceAtLeast(0.0)
+                        val deductedQty = roundWeight(ci.quantity.coerceAtLeast(0.001))
+                        val currentStock = dao.getProductById(matchedProd.id)?.stockQty ?: matchedProd.stockQty
+                        val updatedQty = roundWeight((currentStock - deductedQty).coerceAtLeast(0.0))
                         dao.updateProductStock(matchedProd.id, updatedQty, now)
+                        dao.insertStockMovement(
+                            StockMovementEntity(
+                                id = newId(),
+                                productId = matchedProd.id,
+                                productNameUrdu = matchedProd.nameUrdu.take(120),
+                                productNameEnglish = matchedProd.nameEnglish.take(120),
+                                movementType = StockMovementType.SALE.name,
+                                quantity = deductedQty,
+                                unitCost = matchedProd.costPrice,
+                                unitPrice = ci.effectivePrice,
+                                profitDelta = roundMoney((ci.effectivePrice - matchedProd.costPrice) * ci.quantity),
+                                note = "POS کارڈ #$billNo - $cleanName".take(300),
+                                createdAtMs = now
+                            )
+                        )
                     }
                 }
                 dao.upsertDailyCashEntry(
@@ -1619,24 +1747,24 @@ class ShopRepository(
                 val allProducts = dao.getAllProductsOnce()
                 val updatedStocks = mutableMapOf<String, Double>()
                 for (oldItem in existingBill.items) {
-                    val baseUrdu = oldItem.nameUrdu.substringBefore("(").trim()
-                    val matchedProd = allProducts.firstOrNull { p ->
-                        p.nameUrdu.equals(oldItem.nameUrdu, ignoreCase = true) ||
-                            p.nameEnglish.equals(oldItem.nameEnglish, ignoreCase = true) ||
-                            (baseUrdu.length >= 2 && p.nameUrdu.contains(baseUrdu, ignoreCase = true))
-                    }
+                    val matchedProd = findProductForOrderOrRationItem(
+                        allProducts = allProducts,
+                        itemId = oldItem.productId,
+                        nameUrdu = oldItem.nameUrdu,
+                        nameEnglish = oldItem.nameEnglish
+                    )
                     if (matchedProd != null) {
                         val current = updatedStocks[matchedProd.id] ?: matchedProd.stockQty
                         updatedStocks[matchedProd.id] = roundWeight((current + oldItem.quantity).coerceAtLeast(0.0))
                     }
                 }
                 for (ci in updatedItems.take(100)) {
-                    val baseUrdu = ci.item.nameUrdu.substringBefore("(").trim()
-                    val matchedProd = allProducts.firstOrNull { p ->
-                        p.nameUrdu.equals(ci.item.nameUrdu, ignoreCase = true) ||
-                            p.nameEnglish.equals(ci.item.nameEnglish, ignoreCase = true) ||
-                            (baseUrdu.length >= 2 && p.nameUrdu.contains(baseUrdu, ignoreCase = true))
-                    }
+                    val matchedProd = findProductForOrderOrRationItem(
+                        allProducts = allProducts,
+                        itemId = ci.item.id,
+                        nameUrdu = ci.item.nameUrdu,
+                        nameEnglish = ci.item.nameEnglish
+                    )
                     if (matchedProd != null) {
                         val current = updatedStocks[matchedProd.id] ?: matchedProd.stockQty
                         updatedStocks[matchedProd.id] = roundWeight((current - ci.quantity).coerceAtLeast(0.0))
@@ -1975,7 +2103,33 @@ class ShopRepository(
 
     suspend fun backupLocalToCloud(): Result<Int> = cloudBackupService.backupLocalToCloud(localDb)
 
-    suspend fun restoreCloudToLocal(): Result<Int> = cloudBackupService.restoreCloudToLocal(localDb)
+    suspend fun restoreCloudToLocal(): Result<Int> {
+        val result = cloudBackupService.restoreCloudToLocal(localDb)
+        if (result.isSuccess) {
+            seedMaryamRationItemsIfEmpty(seedDefaultItemsIfNeeded = false)
+        }
+        return result
+    }
+
+    private fun findProductForOrderOrRationItem(
+        allProducts: List<ProductEntity>,
+        itemId: String,
+        nameUrdu: String,
+        nameEnglish: String
+    ): ProductEntity? {
+        if (itemId.isNotBlank()) {
+            allProducts.firstOrNull { it.id == itemId }?.let { return it }
+            RATION_TO_PRODUCT_ID_ALIAS[itemId]?.let { alias ->
+                allProducts.firstOrNull { it.id == alias }?.let { return it }
+            }
+        }
+        val baseUrdu = nameUrdu.substringBefore("(").trim()
+        return allProducts.firstOrNull { p ->
+            (nameUrdu.isNotBlank() && p.nameUrdu.equals(nameUrdu, ignoreCase = true)) ||
+                (nameEnglish.isNotBlank() && p.nameEnglish.equals(nameEnglish, ignoreCase = true)) ||
+                (baseUrdu.length >= 2 && p.nameUrdu.contains(baseUrdu, ignoreCase = true))
+        }
+    }
 
     private fun formatQtyBrief(qty: Double): String {
         val rounded = roundWeight(qty)
@@ -1988,5 +2142,49 @@ class ShopRepository(
 
     companion object {
         private const val TAG = "ShopRepository"
+
+        val RATION_TO_PRODUCT_ID_ALIAS: Map<String, String> = mapOf(
+            "mn_atta_10kg" to "prod_atta_10kg",
+            "mn_atta_20kg" to "prod_atta_20kg",
+            "mn_sugar_1kg" to "prod_sugar",
+            "mn_daal_chana" to "prod_daal_chana",
+            "mn_daal_masoor" to "prod_daal_masoor_washed",
+            "mn_daal_moong" to "prod_daal_moong_washed",
+            "mn_daal_mash" to "prod_daal_mash_washed",
+            "mn_rice_basmati" to "prod_basmati_super",
+            "mn_besan_1kg" to "prod_besan",
+            "mn_salt_800g" to "prod_salt",
+            "mn_red_chili" to "prod_red_chilli",
+            "mn_turmeric" to "prod_turmeric"
+        )
+
+        val PRODUCT_TO_RATION_ID_ALIASES: Map<String, List<String>> =
+            RATION_TO_PRODUCT_ID_ALIAS.entries.groupBy({ it.value }, { it.key })
+
+        fun inferCategoryFromName(nameUrdu: String, nameEnglish: String): ProductCategory {
+            val combined = "$nameUrdu $nameEnglish".lowercase(Locale.US)
+            return when {
+                combined.contains("آٹا") || combined.contains("چاول") || combined.contains("atta") ||
+                    combined.contains("flour") || combined.contains("rice") || combined.contains("maida") ||
+                    combined.contains("suji") -> ProductCategory.FLOUR_RICE
+                combined.contains("گھی") || combined.contains("تیل") || combined.contains("آئل") ||
+                    combined.contains("ghee") || combined.contains("oil") -> ProductCategory.GHEE_OIL
+                combined.contains("چینی") || combined.contains("دال") || combined.contains("بیسن") ||
+                    combined.contains("چنا") || combined.contains("sugar") || combined.contains("daal") ||
+                    combined.contains("besan") || combined.contains("chana") || combined.contains("gur") -> ProductCategory.SUGAR_PULSES
+                combined.contains("چائے") || combined.contains("پتی") || combined.contains("دودھ") ||
+                    combined.contains("tea") || combined.contains("milk") || combined.contains("egg") ||
+                    combined.contains("انڈ") -> ProductCategory.TEA_DAIRY
+                combined.contains("نمک") || combined.contains("مرچ") || combined.contains("ہلدی") ||
+                    combined.contains("مصالح") || combined.contains("salt") || combined.contains("chili") ||
+                    combined.contains("chilli") || combined.contains("turmeric") || combined.contains("masala") -> ProductCategory.SPICES
+                combined.contains("صابن") || combined.contains("سرف") || combined.contains("پیمپر") ||
+                    combined.contains("soap") || combined.contains("surf") || combined.contains("diaper") -> ProductCategory.SOAP_CLEANING
+                combined.contains("بوتل") || combined.contains("جوس") || combined.contains("بسکٹ") ||
+                    combined.contains("لیز") || combined.contains("چپس") || combined.contains("juice") ||
+                    combined.contains("biscuit") || combined.contains("pepsi") || combined.contains("coke") -> ProductCategory.DRINKS_SNACKS
+                else -> ProductCategory.OTHER
+            }
+        }
     }
 }

@@ -77,6 +77,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.Product
 import com.example.data.RationBillDraft
 import com.example.data.RationCardItem
 import com.example.data.RationCartItem
@@ -111,10 +112,12 @@ fun MaryamRationBillingPage(
     onLoadStandard3000Pack: () -> Unit,
     onClearCartOnly: () -> Unit,
     onDiscardDraft: () -> Unit,
-    onCheckoutBill: () -> Unit
+    onCheckoutBill: () -> Unit,
+    allProducts: List<Product> = emptyList()
 ) {
     BackHandler { onBackToCardSelection() }
 
+    val productsById = remember(allProducts) { allProducts.associateBy { it.id } }
     var searchQuery by remember { mutableStateOf("") }
     var showOnlySelected by remember { mutableStateOf(false) }
     var showDiscardConfirm by remember { mutableStateOf(false) }
@@ -518,6 +521,7 @@ fun MaryamRationBillingPage(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                    val linkedProd = productsById[item.id]
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -528,6 +532,14 @@ fun MaryamRationBillingPage(
                                             fontWeight = FontWeight.Bold,
                                             color = if (hasCustomPrice) SaffronSecondary else RationImperialGreen
                                         )
+                                        if (linkedProd != null) {
+                                            Text(
+                                                text = "• ${language.pick("اسٹاک", "Stock")}: ${formatQty(linkedProd.stockQty)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = if (linkedProd.isOutOfStock()) UdharCrimson else MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                         if (cartEntry != null && inCartQty > 0.0) {
                                             Text(
                                                 text = "= ${formatPkr(cartEntry.lineTotal, language)}",

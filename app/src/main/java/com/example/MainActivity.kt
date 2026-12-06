@@ -776,7 +776,8 @@ fun KiryanaShopApp(
                                                 onSetCartCustomPrice = viewModel::setRationCartItemCustomPrice,
                                                 onLoadStandard3000Pack = viewModel::loadStandard3000RationPack,
                                                 onClearCartOnly = viewModel::clearRationCartOnly,
-                                                onDiscardDraft = viewModel::discardRationDraft
+                                                onDiscardDraft = viewModel::discardRationDraft,
+                                                allProducts = products
                                             )
                                         }
 

@@ -194,9 +194,11 @@ fun MaryamRationCardScreen(
     onSetCartCustomPrice: (String, Double?) -> Unit = { _, _ -> },
     onLoadStandard3000Pack: (Boolean) -> Unit = {},
     onClearCartOnly: () -> Unit = {},
-    onDiscardDraft: () -> Unit = {}
+    onDiscardDraft: () -> Unit = {},
+    allProducts: List<Product> = emptyList()
 ) {
     val context = LocalContext.current
+    val productsById = remember(allProducts) { allProducts.associateBy { it.id } }
     val nfcStatus = remember(context) {
         runCatching { NfcRationCardReader.checkHardwareStatus(context) }.getOrDefault(NfcHardwareStatus.NOT_SUPPORTED)
     }
@@ -340,6 +342,7 @@ fun MaryamRationCardScreen(
             language = language,
             draft = draft,
             rationItems = rationItems,
+            allProducts = allProducts,
             alreadyUsedThisMonth = alreadyUsedThisMonth,
             isBusy = isBusy,
             onBackToCardSelection = onCloseBillingPage,
@@ -1256,6 +1259,25 @@ fun MaryamRationCardScreen(
                     }
 
                     RationCardTab.ITEMS -> {
+                        Surface(
+                            color = RationImperialGreen.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, RationImperialGreen.copy(alpha = 0.35f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = language.pick(
+                                    "اسٹاک اور POS کی مشترکہ لسٹ (${rationItems.size} اشیاء) — دونوں جگہ ایک جیسا ڈیٹا",
+                                    "Unified Stock & POS Catalog (${rationItems.size} items) — Auto-synced"
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = RationImperialGreen,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             OutlinedTextField(
                                 value = catalogSearchQuery,
@@ -1284,6 +1306,7 @@ fun MaryamRationCardScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             items(filteredCatalogItems, key = { it.id }) { item ->
+                                val linkedProd = productsById[item.id]
                                 Card(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(12.dp),
@@ -1292,7 +1315,25 @@ fun MaryamRationCardScreen(
                                     Row(modifier = Modifier.fillMaxWidth().padding(11.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(item.nameUrdu.ifBlank { item.nameEnglish }, fontWeight = FontWeight.Bold)
-                                            Text("${formatPkr(item.price, language)} / ${unitLabel(item.unit, language)}", style = MaterialTheme.typography.labelSmall, color = RationImperialGreen)
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "${formatPkr(item.price, language)} / ${unitLabel(item.unit, language)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = RationImperialGreen,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                if (linkedProd != null) {
+                                                    Text(
+                                                        text = "• ${language.pick("اسٹاک", "Stock")}: ${formatQty(linkedProd.stockQty)}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = if (linkedProd.isOutOfStock()) UdharCrimson else ProfitGreen,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                }
+                                            }
                                         }
                                         Row {
                                             IconButton(onClick = { editingItem = item }) { Icon(Icons.Default.PriceChange, contentDescription = null) }

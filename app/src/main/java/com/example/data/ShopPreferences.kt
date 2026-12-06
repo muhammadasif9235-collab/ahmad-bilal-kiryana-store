@@ -42,7 +42,8 @@ data class ShopSettings(
     val hblBranchName: String = "",
     val defaultPosFee: Double = 100.0,
     val shopLatitude: Double = 0.0,
-    val shopLongitude: Double = 0.0
+    val shopLongitude: Double = 0.0,
+    val unifiedCatalogMigrated: Boolean = false
 )
 
 class ShopPreferences(private val context: Context) {
@@ -69,6 +70,7 @@ class ShopPreferences(private val context: Context) {
         val DEFAULT_POS_FEE = doublePreferencesKey("default_pos_fee")
         val SHOP_LATITUDE = doublePreferencesKey("shop_latitude")
         val SHOP_LONGITUDE = doublePreferencesKey("shop_longitude")
+        val UNIFIED_CATALOG_MIGRATED = booleanPreferencesKey("unified_catalog_migrated")
     }
 
     val settingsFlow: Flow<ShopSettings> = context.shopDataStore.data.map { prefs ->
@@ -93,7 +95,8 @@ class ShopPreferences(private val context: Context) {
             hblBranchName = prefs[Keys.HBL_BRANCH_NAME] ?: "",
             defaultPosFee = prefs[Keys.DEFAULT_POS_FEE] ?: 100.0,
             shopLatitude = prefs[Keys.SHOP_LATITUDE] ?: 0.0,
-            shopLongitude = prefs[Keys.SHOP_LONGITUDE] ?: 0.0
+            shopLongitude = prefs[Keys.SHOP_LONGITUDE] ?: 0.0,
+            unifiedCatalogMigrated = prefs[Keys.UNIFIED_CATALOG_MIGRATED] ?: false
         )
     }
 
@@ -202,5 +205,9 @@ class ShopPreferences(private val context: Context) {
             if (cleanUr.isNotBlank()) it[Keys.SHOP_ADDRESS_URDU] = cleanUr
             if (cleanEn.isNotBlank()) it[Keys.SHOP_ADDRESS_ENGLISH] = cleanEn
         }
+    }
+
+    suspend fun markUnifiedCatalogMigrated() {
+        context.shopDataStore.edit { it[Keys.UNIFIED_CATALOG_MIGRATED] = true }
     }
 }

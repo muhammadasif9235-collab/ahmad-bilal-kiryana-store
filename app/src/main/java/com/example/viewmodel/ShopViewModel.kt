@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -110,8 +111,24 @@ class ShopViewModel(
     val donationsState: StateFlow<UiState<List<RationDonation>>> =
         repository.observeDonations().toUiState("donations")
 
+    private val rationSortOrderById: Map<String, Int> = buildMap {
+        MaryamRationCatalogData.defaultItems.forEach { seed ->
+            put(seed.docId, seed.sortOrder)
+            ShopRepository.RATION_TO_PRODUCT_ID_ALIAS[seed.docId]?.let { prodId ->
+                put(prodId, seed.sortOrder)
+            }
+        }
+    }
+
     val rationItemsState: StateFlow<UiState<List<RationCardItem>>> =
-        repository.observeRationCardItems().toUiState("rationItems")
+        combine(
+            repository.observeProducts(),
+            repository.observeRationCardItems()
+        ) { products, legacyRationItems ->
+            buildUnifiedRationItems(products, legacyRationItems)
+        }
+            .flowOn(Dispatchers.Default)
+            .toUiState("rationItems")
 
     val rationCardBillsState: StateFlow<UiState<List<RationCardBill>>> =
         repository.observeRationCardBills().toUiState("rationCardBills")
@@ -200,8 +217,14 @@ class ShopViewModel(
     init {
         viewModelScope.launch(Dispatchers.IO) {
             delay(350)
+            val alreadyMigrated = runCatching {
+                preferences.settingsFlow.first().unifiedCatalogMigrated
+            }.getOrDefault(false)
             repository.seedGujratCatalogIfEmpty()
-            repository.seedMaryamRationItemsIfEmpty()
+            repository.seedMaryamRationItemsIfEmpty(seedDefaultItemsIfNeeded = !alreadyMigrated)
+            if (!alreadyMigrated) {
+                runCatching { preferences.markUnifiedCatalogMigrated() }
+            }
         }
         viewModelScope.launch {
             customersState.collect { state ->
@@ -642,7 +665,10 @@ class ShopViewModel(
             )
             _isBusy.value = false
             result.onSuccess {
-                showMessage("آئٹم کامیابی سے محفوظ ہو گیا", "Product saved successfully")
+                showMessage(
+                    "آئٹم اسٹاک اور POS دونوں میں محفوظ ہو گیا",
+                    "Item saved & synced to Stock and POS"
+                )
             }.onFailure { err ->
                 showMessage("آئٹم محفوظ نہ ہو سکا: ${err.localizedMessage}", "Save failed: ${err.localizedMessage}")
             }
@@ -652,7 +678,7 @@ class ShopViewModel(
     fun deleteProduct(productId: String) {
         viewModelScope.launch {
             repository.deleteProduct(productId).onSuccess {
-                showMessage("آئٹم حذف کر دیا گیا", "Product deleted")
+                showMessage("آئٹم اسٹاک اور POS سے حذف کر دیا گیا", "Item deleted from Stock & POS")
             }.onFailure { err ->
                 showMessage("آئٹم حذف نہ ہو سکا: ${err.localizedMessage}", "Delete failed: ${err.localizedMessage}")
             }
@@ -980,8 +1006,17 @@ class ShopViewModel(
             }
         val preset = MaryamRationCatalogData.standard3000PackQuantities
         val byId = availableItems.associateBy { it.id }
+        val seedsById = MaryamRationCatalogData.defaultItems.associateBy { it.docId }
         val built = preset.mapNotNull { (docId, qty) ->
-            byId[docId]?.let { RationCartItem(item = it, quantity = qty) }
+            val matched = byId[docId]
+                ?: ShopRepository.RATION_TO_PRODUCT_ID_ALIAS[docId]?.let { byId[it] }
+                ?: seedsById[docId]?.let { seed ->
+                    availableItems.firstOrNull { item ->
+                        item.nameUrdu.equals(seed.nameUrdu, ignoreCase = true) ||
+                            item.nameEnglish.equals(seed.nameEnglish, ignoreCase = true)
+                    }
+                }
+            matched?.let { RationCartItem(item = it, quantity = qty) }
         }
         val finalCart = if (built.isNotEmpty()) built else availableItems.take(5).map { RationCartItem(it, 1.0) }
         updateRationDraft { current ->
@@ -1086,7 +1121,10 @@ class ShopViewModel(
             val result = repository.saveRationCardItem(existingId, nameUrdu, nameEnglish, unit, price, sortOrder)
             _isBusy.value = false
             result.onSuccess {
-                showMessage("POS آئٹم محفوظ ہو گیا", "POS item saved")
+                showMessage(
+                    "آئٹم POS اور اسٹاک دونوں میں محفوظ ہو گیا",
+                    "Item saved & synced to POS and Stock"
+                )
             }.onFailure { err ->
                 showMessage("محفوظ نہ ہو سکا: ${err.localizedMessage}", "Save failed: ${err.localizedMessage}")
             }
@@ -1096,7 +1134,7 @@ class ShopViewModel(
     fun deleteRationCardItem(itemId: String) {
         viewModelScope.launch {
             repository.deleteRationCardItem(itemId).onSuccess {
-                showMessage("POS آئٹم حذف کر دیا گیا", "POS item deleted")
+                showMessage("آئٹم POS اور اسٹاک سے حذف کر دیا گیا", "Item deleted from POS & Stock")
             }
         }
     }
@@ -1660,6 +1698,54 @@ class ShopViewModel(
             lowStockCount = products.count { it.isLowStock() },
             pendingOrderCount = pendingCount,
             dailySalesLast7Days = dayBuckets
+        )
+    }
+
+    private fun buildUnifiedRationItems(
+        products: List<Product>,
+        legacyRationItems: List<RationCardItem>
+    ): List<RationCardItem> {
+        val productItems = products.map { prod ->
+            RationCardItem(
+                id = prod.id,
+                nameUrdu = prod.nameUrdu,
+                nameEnglish = prod.nameEnglish,
+                unit = prod.unit,
+                price = prod.sellingPrice,
+                sortOrder = rationSortOrderById[prod.id] ?: 1000,
+                createdAt = prod.createdAt,
+                updatedAt = prod.updatedAt
+            )
+        }
+        val existingIds = productItems.map { it.id }.toSet()
+        val existingUrdu = productItems.map { it.nameUrdu.trim().lowercase(Locale.US) }.toSet()
+        val existingEng = productItems.map { it.nameEnglish.trim().lowercase(Locale.US) }.toSet()
+
+        val unmatchedLegacy = legacyRationItems.filter { legacy ->
+            val aliasProdId = ShopRepository.RATION_TO_PRODUCT_ID_ALIAS[legacy.id]
+            legacy.id !in existingIds &&
+                (aliasProdId == null || aliasProdId !in existingIds) &&
+                legacy.nameUrdu.trim().lowercase(Locale.US) !in existingUrdu &&
+                legacy.nameEnglish.trim().lowercase(Locale.US) !in existingEng
+        }
+
+        fun priorityGroup(item: RationCardItem): Int {
+            val isManualCustom = !item.id.startsWith("prod_") &&
+                !item.id.startsWith("mn_") &&
+                !item.id.startsWith("preset_")
+            return when {
+                isManualCustom -> 0
+                item.sortOrder in 1..999 -> 1
+                item.price > 0.0 -> 2
+                else -> 3
+            }
+        }
+
+        return (productItems + unmatchedLegacy).sortedWith(
+            compareBy<RationCardItem> { priorityGroup(it) }
+                .thenBy { if (priorityGroup(it) == 0) -(it.updatedAt?.toDate()?.time ?: 0L) else 0L }
+                .thenBy { if (priorityGroup(it) == 1) it.sortOrder else 0 }
+                .thenBy { it.nameUrdu.lowercase(Locale.US) }
         )
     }
 }
