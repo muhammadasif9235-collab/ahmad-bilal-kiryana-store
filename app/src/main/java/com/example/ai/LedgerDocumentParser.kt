@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
+import com.google.android.gms.tasks.Task
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
@@ -17,11 +18,13 @@ import com.google.firebase.ai.type.ThinkingLevel
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
+import com.google.firebase.appcheck.FirebaseAppCheck
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
@@ -29,6 +32,8 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import java.util.UUID
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 enum class ImportedAccountKind {
     CUSTOMER,
@@ -253,15 +258,19 @@ object LedgerDocumentParser {
             }
         }
 
-        val jsonString = runWithFallback { model ->
-            val buffer = StringBuilder()
-            model.generateContentStream(aiContent).collect { chunk ->
-                val delta = chunk.text
-                if (!delta.isNullOrEmpty()) {
-                    buffer.append(delta)
-                }
+        ensureValidAppCheckToken(forceRefresh = false)
+
+        val jsonString = try {
+            streamLedgerJson(aiContent)
+        } catch (e: Exception) {
+            val msg = e.message.orEmpty().lowercase(Locale.ROOT)
+            if ("app check" in msg) {
+                Log.w(TAG, "AI call rejected App Check token; forcing token refresh and retrying once", e)
+                ensureValidAppCheckToken(forceRefresh = true)
+                streamLedgerJson(aiContent)
+            } else {
+                throw e
             }
-            buffer.toString()
         }
 
         if (jsonString.isBlank()) {
@@ -386,5 +395,46 @@ object LedgerDocumentParser {
         }
         val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+    }
+
+    private suspend fun streamLedgerJson(aiContent: com.google.firebase.ai.type.Content): String {
+        return runWithFallback { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(aiContent).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                }
+            }
+            buffer.toString()
+        }
+    }
+
+    private suspend fun ensureValidAppCheckToken(forceRefresh: Boolean) {
+        try {
+            val token = awaitTask(FirebaseAppCheck.getInstance().getAppCheckToken(forceRefresh))
+            if (token.token.isBlank()) {
+                throw IllegalStateException("Firebase App Check returned an empty token.")
+            }
+            Log.d(TAG, "Firebase App Check token obtained (forceRefresh=$forceRefresh, len=${token.token.length})")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Firebase App Check token fetch failed (forceRefresh=$forceRefresh)", e)
+            throw IllegalStateException(
+                "App Check Error (${e.javaClass.simpleName}): ${e.localizedMessage ?: e.message ?: "Unknown"}",
+                e
+            )
+        }
+    }
+
+    private suspend fun <T> awaitTask(task: Task<T>): T = suspendCancellableCoroutine { cont ->
+        task.addOnSuccessListener { result ->
+            if (cont.isActive) cont.resume(result)
+        }.addOnFailureListener { err ->
+            if (cont.isActive) cont.resumeWithException(err)
+        }.addOnCanceledListener {
+            cont.cancel()
+        }
     }
 }

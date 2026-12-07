@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import com.example.BuildConfig
+import com.example.R
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
@@ -59,6 +60,11 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             }
 
             if (!siteKey.isNullOrBlank()) {
+                val persistenceKey = FirebaseApp.getInstance().persistenceKey
+                appContext.getSharedPreferences("$DEBUG_STORE_PREFIX$persistenceKey", Context.MODE_PRIVATE)
+                    .edit()
+                    .remove(DEBUG_SECRET_KEY)
+                    .commit()
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     RecaptchaAppCheckProviderFactory.getInstance(siteKey)
                 )
@@ -85,6 +91,10 @@ fun configureAppCheck(context: Context, intent: Intent?) {
 }
 
 private fun resolveRecaptchaSiteKey(context: Context): String? {
+    val direct = runCatching { context.getString(R.string.recaptcha_site_key).trim() }
+        .getOrNull()
+        ?.takeIf { it.isNotEmpty() }
+    if (direct != null) return direct
     val resId = context.resources.getIdentifier(RECAPTCHA_SITE_KEY_RES, "string", context.packageName)
     if (resId == 0) return null
     return runCatching { context.getString(resId).trim() }
