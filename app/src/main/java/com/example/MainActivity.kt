@@ -75,11 +75,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.fragment.app.FragmentActivity
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.ai.configureAppCheck
@@ -328,7 +325,7 @@ fun KiryanaShopApp(
     var showBusinessSetup by rememberSaveable { mutableStateOf(false) }
     var khataInitialTab by rememberSaveable { mutableIntStateOf(0) }
 
-    var isAppUnlocked by remember {
+    var isAppUnlocked by rememberSaveable {
         mutableStateOf(!ShopSecurityVault.isAppLockEnabled(context))
     }
     var showEntrySplash by rememberSaveable {
@@ -340,18 +337,6 @@ fun KiryanaShopApp(
         if (!settings.localOwnerLoggedIn) {
             scope.launch { preferences.setLocalOwnerLoggedIn(true) }
         }
-    }
-
-    // Re-lock app when going to background ONLY if user has enabled PIN or Biometric lock in Settings
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && ShopSecurityVault.isAppLockEnabled(context)) {
-                isAppUnlocked = false
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // Observe live rates toggle preference

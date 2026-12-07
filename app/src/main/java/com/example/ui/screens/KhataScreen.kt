@@ -69,6 +69,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -147,13 +148,13 @@ fun KhataScreen(
     onCommitWholesalerImport: (String?, String, String, String, () -> Unit) -> Unit = { _, _, _, _, _ -> }
 ) {
     val context = LocalContext.current
-    var activeKhataTab by remember(initialKhataTab) { mutableIntStateOf(initialKhataTab) }
+    var activeKhataTab by rememberSaveable(initialKhataTab) { mutableIntStateOf(initialKhataTab) }
     var searchQuery by remember { mutableStateOf("") }
     var customerPage by remember { mutableIntStateOf(0) }
     var showAddCustomerDialog by remember { mutableStateOf(false) }
-    var selectedCustomerId by remember { mutableStateOf<String?>(null) }
-    var showImportDialog by remember { mutableStateOf(false) }
-    var importInitialKind by remember { mutableStateOf(ImportedAccountKind.CUSTOMER) }
+    var selectedCustomerId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showImportDialog by rememberSaveable { mutableStateOf(false) }
+    var importInitialKind by rememberSaveable { mutableStateOf(ImportedAccountKind.CUSTOMER) }
 
     val selectedCustomer = remember(customers, selectedCustomerId) {
         customers.firstOrNull { it.id == selectedCustomerId }

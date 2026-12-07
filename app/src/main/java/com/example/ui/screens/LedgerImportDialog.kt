@@ -57,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -106,14 +107,14 @@ fun LedgerImportDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var targetKind by remember(initialKind) { mutableStateOf(initialKind) }
-    var useMultiPartyByRowName by remember { mutableStateOf(false) }
+    var targetKind by rememberSaveable(initialKind) { mutableStateOf(initialKind) }
+    var useMultiPartyByRowName by rememberSaveable { mutableStateOf(false) }
 
-    var selectedCustomerId by remember(preselectedCustomerId) { mutableStateOf(preselectedCustomerId) }
-    var selectedWholesalerId by remember(preselectedWholesalerId) { mutableStateOf(preselectedWholesalerId) }
-    var newPartyName by remember { mutableStateOf("") }
-    var newPartyPhone by remember { mutableStateOf("") }
-    var newPartyCity by remember { mutableStateOf("") }
+    var selectedCustomerId by rememberSaveable(preselectedCustomerId) { mutableStateOf(preselectedCustomerId) }
+    var selectedWholesalerId by rememberSaveable(preselectedWholesalerId) { mutableStateOf(preselectedWholesalerId) }
+    var newPartyName by rememberSaveable { mutableStateOf("") }
+    var newPartyPhone by rememberSaveable { mutableStateOf("") }
+    var newPartyCity by rememberSaveable { mutableStateOf("") }
     var partyDropdownExpanded by remember { mutableStateOf(false) }
 
     val readyResult = (importState as? LedgerImportUiState.Ready)?.result
@@ -321,7 +322,7 @@ fun LedgerImportDialog(
                                 Icon(Icons.Default.UploadFile, contentDescription = null)
                                 Spacer(Modifier.size(8.dp))
                                 Text(
-                                    text = language.pick("پی ڈی ایف / فائل منتخب کریں", "Select PDF / CSV / Image"),
+                                    text = language.pick("پی ڈی ایف / تصویر / فائل منتخب کریں", "Select PDF / Image / File"),
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
