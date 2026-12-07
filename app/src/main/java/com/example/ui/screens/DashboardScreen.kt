@@ -31,7 +31,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.AddShoppingCart
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CreditCard
@@ -192,8 +191,8 @@ fun DashboardScreen(
                 .widthIn(max = 760.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // 1. Compact Executive Store Hero Banner with Bespoke Illustration + Clock + Rates Switch
             Card(
@@ -226,8 +225,8 @@ fun DashboardScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -318,7 +317,7 @@ fun DashboardScreen(
                 }
             }
 
-            // 2. High-Contrast 4-Action Dock (Bright Crisp Buttons on Opaque Surface)
+            // 2. Focused Top Action Dock: Side QR Scan + Wide Wholesaler Khata Button (equal height)
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -331,22 +330,11 @@ fun DashboardScreen(
                         .fillMaxWidth()
                         .height(IntrinsicSize.Min)
                         .padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     QuickActionTile(
-                        icon = Icons.Default.AddShoppingCart,
-                        label = language.pick("نیا بل", "New Bill"),
-                        containerColor = BillingCobalt,
-                        contentColor = Color.White,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .testTag("quick_new_bill_button"),
-                        onClick = onGoToBilling
-                    )
-                    QuickActionTile(
                         icon = Icons.Default.QrCodeScanner,
-                        label = language.pick("بارکوڈ", "Scan"),
+                        label = language.pick("کیو آر اسکین", "QR Scan"),
                         containerColor = EmeraldPrimary,
                         contentColor = Color.White,
                         modifier = Modifier
@@ -355,28 +343,72 @@ fun DashboardScreen(
                             .testTag("quick_scan_button"),
                         onClick = onOpenBarcodeScanner
                     )
-                    QuickActionTile(
-                        icon = Icons.Default.Inventory2,
-                        label = language.pick("اسٹاک", "Stock"),
-                        containerColor = StockTerracotta,
+                    Surface(
+                        color = StockTerracottaDark,
                         contentColor = Color.White,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, GoldShimmer.copy(alpha = 0.55f)),
+                        shadowElevation = 2.dp,
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(2.6f)
                             .fillMaxHeight()
-                            .testTag("quick_stock_button"),
-                        onClick = onGoToStock
-                    )
-                    QuickActionTile(
-                        icon = Icons.Default.AccountBalanceWallet,
-                        label = language.pick("کھاتہ", "Khata"),
-                        containerColor = KhataRoyalIndigo,
-                        contentColor = Color.White,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .testTag("quick_khata_button"),
-                        onClick = onGoToKhata
-                    )
+                            .heightIn(min = 72.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable(onClick = onOpenWholesalerKhata)
+                            .testTag("dashboard_wholesaler_khata_button")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                horizontalArrangement = Arrangement.spacedBy(9.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(GoldShimmer.copy(alpha = 0.18f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Store,
+                                        contentDescription = null,
+                                        tint = GoldShimmer,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = language.pick("ہول سیلر کھاتہ", "Wholesaler Khata"),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = language.pick("خریداری، ادھار و ادائیگیاں", "Purchases & Payments"),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = GoldShimmer,
+                                        maxLines = 2
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.size(6.dp))
+                            Text(
+                                text = language.pick("کھولیں ←", "Open →"),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = GoldShimmer,
+                                maxLines = 1
+                            )
+                        }
+                    }
                 }
             }
 
@@ -494,57 +526,6 @@ fun DashboardScreen(
                             .weight(1f)
                             .fillMaxHeight(),
                         onClick = onGoToStock
-                    )
-                }
-            }
-
-            // Dedicated Wholesaler Khata Button/Card
-            Card(
-                onClick = onOpenWholesalerKhata,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, GoldShimmer.copy(alpha = 0.5f)),
-                colors = CardDefaults.cardColors(containerColor = StockTerracottaDark.copy(alpha = 0.92f)),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .testTag("dashboard_wholesaler_khata_button")
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Store,
-                            contentDescription = null,
-                            tint = GoldShimmer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Text(
-                            text = language.pick(
-                                "ہول سیلر کھاتہ (مال کی خریداری، ادھار و ادائیگیاں)",
-                                "Wholesaler Ledger (Purchases & Payments)"
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 2
-                        )
-                    }
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        text = language.pick("کھولیں ←", "Open →"),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = GoldShimmer,
-                        maxLines = 1
                     )
                 }
             }
