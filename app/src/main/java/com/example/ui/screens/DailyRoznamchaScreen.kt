@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -337,7 +338,7 @@ fun DailyRoznamchaScreen(
                                 selectedLabelColor = Color.White,
                                 containerColor = MaterialTheme.colorScheme.surface
                             ),
-                            modifier = Modifier.height(30.dp).testTag("roznamcha_filter_${period.name.lowercase()}")
+                            modifier = Modifier.heightIn(min = 34.dp).testTag("roznamcha_filter_${period.name.lowercase()}")
                         )
                     }
                 }

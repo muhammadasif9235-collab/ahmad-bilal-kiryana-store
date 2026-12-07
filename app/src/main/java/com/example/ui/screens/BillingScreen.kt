@@ -331,7 +331,7 @@ fun BillingScreen(
                             onClick = { showCustomerDropdown = true },
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                            modifier = Modifier.fillMaxWidth().height(46.dp).testTag("bill_customer_name_input")
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("bill_customer_name_input")
                         ) {
                             Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.size(4.dp))
@@ -391,7 +391,7 @@ fun BillingScreen(
                             productPage = 0
                         },
                         label = { Text(language.pick("تمام", "All"), style = MaterialTheme.typography.labelSmall) },
-                        modifier = Modifier.height(30.dp)
+                        modifier = Modifier.heightIn(min = 34.dp)
                     )
                     ProductCategory.entries.forEach { cat ->
                         FilterChip(
@@ -401,7 +401,7 @@ fun BillingScreen(
                                 productPage = 0
                             },
                             label = { Text(cat.label(language), style = MaterialTheme.typography.labelSmall) },
-                            modifier = Modifier.height(30.dp)
+                            modifier = Modifier.heightIn(min = 34.dp)
                         )
                     }
                 }

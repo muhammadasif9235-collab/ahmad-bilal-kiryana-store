@@ -9,14 +9,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -180,20 +182,18 @@ fun DashboardScreen(
         return
     }
 
-    // Executive Home Workspace: Fitted single-viewport on standard phones/tablets, scrollable on compact split-screens
-    BoxWithConstraints(
+    // Executive Home Workspace: Always vertically scrollable with spacious cards so Urdu/English text never clips
+    Box(
         modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
     ) {
-        val isCompactHeight = maxHeight < 560.dp
-
         Column(
             modifier = Modifier
                 .widthIn(max = 760.dp)
                 .fillMaxSize()
-                .let { if (isCompactHeight) it.verticalScroll(rememberScrollState()) else it }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // 1. Compact Executive Store Hero Banner with Bespoke Illustration + Clock + Rates Switch
             Card(
@@ -329,6 +329,7 @@ fun DashboardScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(IntrinsicSize.Min)
                         .padding(8.dp),
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
@@ -337,7 +338,10 @@ fun DashboardScreen(
                         label = language.pick("نیا بل", "New Bill"),
                         containerColor = BillingCobalt,
                         contentColor = Color.White,
-                        modifier = Modifier.weight(1f).testTag("quick_new_bill_button"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .testTag("quick_new_bill_button"),
                         onClick = onGoToBilling
                     )
                     QuickActionTile(
@@ -345,7 +349,10 @@ fun DashboardScreen(
                         label = language.pick("بارکوڈ", "Scan"),
                         containerColor = EmeraldPrimary,
                         contentColor = Color.White,
-                        modifier = Modifier.weight(1f).testTag("quick_scan_button"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .testTag("quick_scan_button"),
                         onClick = onOpenBarcodeScanner
                     )
                     QuickActionTile(
@@ -353,7 +360,10 @@ fun DashboardScreen(
                         label = language.pick("اسٹاک", "Stock"),
                         containerColor = StockTerracotta,
                         contentColor = Color.White,
-                        modifier = Modifier.weight(1f).testTag("quick_stock_button"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .testTag("quick_stock_button"),
                         onClick = onGoToStock
                     )
                     QuickActionTile(
@@ -361,20 +371,23 @@ fun DashboardScreen(
                         label = language.pick("کھاتہ", "Khata"),
                         containerColor = KhataRoyalIndigo,
                         contentColor = Color.White,
-                        modifier = Modifier.weight(1f).testTag("quick_khata_button"),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .testTag("quick_khata_button"),
                         onClick = onGoToKhata
                     )
                 }
             }
 
-            // 3. Operational Module Shortcuts (2x2 Grid filling available middle space cleanly)
+            // 3. Operational Module Shortcuts & KPI Tiles (IntrinsicSize.Min rows prevent vertical slicing)
             Column(
-                modifier = if (isCompactHeight) Modifier.fillMaxWidth() else Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 val gridRowModifier = Modifier
                     .fillMaxWidth()
-                    .let { if (isCompactHeight) it.height(74.dp) else it.weight(1f) }
+                    .height(IntrinsicSize.Min)
 
                 Row(
                     modifier = gridRowModifier,
@@ -387,7 +400,7 @@ fun DashboardScreen(
                         accentColor = ProfitGreen,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxSize()
+                            .fillMaxHeight()
                             .testTag("dashboard_roznamcha_card"),
                         onClick = onOpenRoznamcha
                     )
@@ -398,7 +411,7 @@ fun DashboardScreen(
                         accentColor = OrderExpressOrange,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxSize()
+                            .fillMaxHeight()
                             .testTag("dashboard_customer_order_card"),
                         onClick = onOpenCustomerOrder
                     )
@@ -415,7 +428,7 @@ fun DashboardScreen(
                         accentColor = RationImperialGreen,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxSize(),
+                            .fillMaxHeight(),
                         onClick = onOpenMaryamRationCard
                     )
                     HomeModuleCard(
@@ -425,7 +438,7 @@ fun DashboardScreen(
                         accentColor = SaffronSecondary,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxSize()
+                            .fillMaxHeight()
                             .testTag("dashboard_ration_fund_card"),
                         onClick = onOpenRationFund
                     )
@@ -443,7 +456,7 @@ fun DashboardScreen(
                         accentColor = BillingCobalt,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxSize(),
+                            .fillMaxHeight(),
                         onClick = onGoToBilling
                     )
                     KpiCompactTile(
@@ -453,7 +466,7 @@ fun DashboardScreen(
                         accentColor = ProfitGreen,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxSize(),
+                            .fillMaxHeight(),
                         onClick = { subView = HomeSubView.ANALYTICS }
                     )
                 }
@@ -469,7 +482,7 @@ fun DashboardScreen(
                         accentColor = UdharCrimson,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxSize(),
+                            .fillMaxHeight(),
                         onClick = onGoToKhata
                     )
                     KpiCompactTile(
@@ -479,7 +492,7 @@ fun DashboardScreen(
                         accentColor = if (lowStockProducts.isNotEmpty()) WarningAmber else StockTerracotta,
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxSize(),
+                            .fillMaxHeight(),
                         onClick = onGoToStock
                     )
                 }
@@ -493,17 +506,18 @@ fun DashboardScreen(
                 colors = CardDefaults.cardColors(containerColor = StockTerracottaDark.copy(alpha = 0.92f)),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .heightIn(min = 56.dp)
                     .testTag("dashboard_wholesaler_khata_button")
             ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 14.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -511,7 +525,7 @@ fun DashboardScreen(
                             imageVector = Icons.Default.Store,
                             contentDescription = null,
                             tint = GoldShimmer,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                         Text(
                             text = language.pick(
@@ -520,21 +534,27 @@ fun DashboardScreen(
                             ),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = Color.White,
+                            maxLines = 2
                         )
                     }
+                    Spacer(Modifier.size(8.dp))
                     Text(
                         text = language.pick("کھولیں ←", "Open →"),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.ExtraBold,
-                        color = GoldShimmer
+                        color = GoldShimmer,
+                        maxLines = 1
                     )
                 }
             }
 
-            // 5. Pinned Bottom Action Strip: Open 7-Day Graph Sub-View & Low Stock Report PDF
+            // 5. Bottom Action Strip: Open 7-Day Graph Sub-View & Low Stock Report PDF
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .padding(bottom = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
@@ -544,10 +564,11 @@ fun DashboardScreen(
                         contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .weight(1.1f)
-                        .height(48.dp)
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .heightIn(min = 54.dp)
                         .testTag("dashboard_open_analytics_button")
                 ) {
                     Icon(Icons.Default.BarChart, contentDescription = null, tint = GoldShimmer, modifier = Modifier.size(18.dp))
@@ -556,8 +577,8 @@ fun DashboardScreen(
                         text = language.pick("7 دن کا گراف و بل", "Sales Graph & Bills"),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        textAlign = TextAlign.Center,
+                        maxLines = 2
                     )
                 }
 
@@ -568,10 +589,11 @@ fun DashboardScreen(
                         contentColor = Color.White
                     ),
                     shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                     modifier = Modifier
-                        .weight(0.9f)
-                        .height(48.dp)
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .heightIn(min = 54.dp)
                         .testTag("dashboard_low_stock_pdf_button")
                 ) {
                     Icon(
@@ -587,8 +609,8 @@ fun DashboardScreen(
                         ),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        textAlign = TextAlign.Center,
+                        maxLines = 2
                     )
                 }
             }
@@ -756,25 +778,25 @@ private fun QuickActionTile(
         shape = RoundedCornerShape(14.dp),
         shadowElevation = 2.dp,
         modifier = modifier
-            .height(64.dp)
+            .heightIn(min = 72.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(6.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(21.dp))
-            Spacer(Modifier.height(3.dp))
+            Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.height(4.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                textAlign = TextAlign.Center,
+                maxLines = 2
             )
         }
     }
@@ -790,7 +812,9 @@ private fun HomeModuleCard(
     onClick: () -> Unit
 ) {
     Card(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .heightIn(min = 76.dp)
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.1.dp, accentColor.copy(alpha = 0.35f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
@@ -798,8 +822,8 @@ private fun HomeModuleCard(
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 11.dp, vertical = 8.dp),
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
@@ -812,22 +836,23 @@ private fun HomeModuleCard(
             ) {
                 Icon(imageVector = icon, contentDescription = title, tint = Color.White, modifier = Modifier.size(20.dp))
             }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Text(
                     text = title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = accentColor,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2
                 )
             }
         }
@@ -844,19 +869,21 @@ private fun KpiCompactTile(
     onClick: () -> Unit
 ) {
     Card(
-        modifier = modifier.clickable(onClick = onClick),
+        modifier = modifier
+            .heightIn(min = 76.dp)
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Box(modifier = Modifier.fillMaxWidth().height(3.dp).background(accentColor))
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 11.dp, vertical = 7.dp),
-                verticalArrangement = Arrangement.SpaceBetween
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -867,10 +894,10 @@ private fun KpiCompactTile(
                         text = title,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 2,
                         modifier = Modifier.weight(1f)
                     )
+                    Spacer(Modifier.size(4.dp))
                     Icon(imageVector = icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(16.dp))
                 }
                 Text(
@@ -878,8 +905,7 @@ private fun KpiCompactTile(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.ExtraBold,
                     color = accentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    maxLines = 2
                 )
             }
         }

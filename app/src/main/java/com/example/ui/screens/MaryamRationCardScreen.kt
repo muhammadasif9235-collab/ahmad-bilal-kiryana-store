@@ -1047,16 +1047,16 @@ fun MaryamRationCardScreen(
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         FilledTonalButton(
                                             onClick = { onLoadStandard3000Pack(true) },
-                                            modifier = Modifier.weight(1f).height(48.dp)
+                                            modifier = Modifier.weight(1f).heightIn(min = 50.dp)
                                         ) {
-                                            Text(language.pick("3000 پیک لوڈ", "3000 Pack"), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(language.pick("3000 پیک لوڈ", "3000 Pack"), maxLines = 2)
                                         }
                                         Button(
                                             onClick = { onOpenBillingPage() },
                                             colors = ButtonDefaults.buttonColors(containerColor = RationImperialGreen),
-                                            modifier = Modifier.weight(1.25f).height(48.dp).testTag("start_ration_billing_button")
+                                            modifier = Modifier.weight(1.25f).heightIn(min = 50.dp).testTag("start_ration_billing_button")
                                         ) {
-                                            Text(language.pick("کارڈ تصدیق و بلنگ →", "Open Billing →"), maxLines = 1, fontWeight = FontWeight.Bold)
+                                            Text(language.pick("کارڈ تصدیق و بلنگ →", "Open Billing →"), maxLines = 2, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -1754,7 +1754,7 @@ fun MaryamRationCardScreen(
                                                                 selectedLabelColor = Color.White,
                                                                 containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
                                                             ),
-                                                            modifier = Modifier.height(30.dp).testTag("daily_chip_${dayBucket.dateKey}")
+                                                            modifier = Modifier.heightIn(min = 34.dp).testTag("daily_chip_${dayBucket.dateKey}")
                                                         )
                                                     }
                                                 }
