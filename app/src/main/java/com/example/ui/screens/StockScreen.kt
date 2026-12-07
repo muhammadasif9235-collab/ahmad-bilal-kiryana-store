@@ -72,6 +72,7 @@ import com.example.data.CatalogNameMatcher
 import com.example.data.GujratCatalogData
 import com.example.data.Product
 import com.example.data.ProductCategory
+import com.example.data.UrduEnglishTransliterator
 import com.example.data.StockDuplicateSummary
 import com.example.data.StockMovement
 import com.example.data.StockMovementType
@@ -1472,6 +1473,7 @@ private fun ProductEditorDialog(
 ) {
     var nameUrdu by remember(existing?.id) { mutableStateOf(existing?.nameUrdu ?: "") }
     var nameEnglish by remember(existing?.id) { mutableStateOf(existing?.nameEnglish ?: "") }
+    var lastAutoEnglish by remember(existing?.id) { mutableStateOf(existing?.nameEnglish ?: "") }
     var category by remember(existing?.id) { mutableStateOf(existing?.categoryEnum() ?: ProductCategory.OTHER) }
     var unit by remember(existing?.id) { mutableStateOf(existing?.unit ?: "kg") }
     var costStr by remember(existing?.id) { mutableStateOf(existing?.costPrice?.toLong()?.toString() ?: "") }
@@ -1510,7 +1512,14 @@ private fun ProductEditorDialog(
             ) {
                 OutlinedTextField(
                     value = nameUrdu,
-                    onValueChange = { nameUrdu = it },
+                    onValueChange = { newUrdu ->
+                        nameUrdu = newUrdu
+                        if (nameEnglish.isBlank() || nameEnglish == lastAutoEnglish) {
+                            val auto = UrduEnglishTransliterator.transliterateOrTranslate(newUrdu)
+                            lastAutoEnglish = auto
+                            nameEnglish = auto
+                        }
+                    },
                     label = { Text("اردو نام (Urdu Name)*") },
                     singleLine = true,
                     modifier = Modifier

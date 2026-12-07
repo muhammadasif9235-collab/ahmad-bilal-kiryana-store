@@ -1,8 +1,14 @@
 package com.example.viewmodel
 
+import android.content.Context
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.ImportedAccountKind
+import com.example.ai.ImportedLedgerRow
+import com.example.ai.LedgerDocumentParser
+import com.example.ai.LedgerImportUiState
 import com.example.data.BusinessType
 import com.example.data.CartItem
 import com.example.data.CatalogNameMatcher
@@ -49,6 +55,7 @@ import com.example.services.ScannedNfcCard
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -145,6 +152,9 @@ class ShopViewModel(
 
     val wholesalerEntriesState: StateFlow<UiState<List<WholesalerLedgerEntry>>> =
         repository.observeWholesalerEntries().toUiState("wholesalerEntries")
+
+    private val _ledgerImportState = MutableStateFlow<LedgerImportUiState>(LedgerImportUiState.Idle)
+    val ledgerImportState: StateFlow<LedgerImportUiState> = _ledgerImportState.asStateFlow()
 
     val analytics: StateFlow<ShopAnalytics> = combine(
         productsState,
@@ -1619,6 +1629,135 @@ class ShopViewModel(
                 showMessage("ہول سیلر انٹری ڈیلیٹ ہو گئی اور بقایا تازہ ہو گیا", "Wholesaler entry deleted & balance updated")
             }.onFailure { err ->
                 showMessage("ڈیلیٹ نہ ہو سکا: ${err.localizedMessage}", "Delete failed: ${err.localizedMessage}")
+            }
+        }
+    }
+
+    // --- PDF / CSV / LEDGER DOCUMENT AI IMPORT ---
+
+    fun resetLedgerImportState() {
+        _ledgerImportState.value = LedgerImportUiState.Idle
+    }
+
+    fun parseLedgerDocument(
+        context: Context,
+        uri: Uri,
+        hintKind: ImportedAccountKind
+    ) {
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _ledgerImportState.value = LedgerImportUiState.Parsing(uri.lastPathSegment ?: "Ledger File")
+            try {
+                val parsed = LedgerDocumentParser.parseUri(
+                    context = appContext,
+                    uri = uri,
+                    hintKind = hintKind
+                )
+                if (parsed.rows.isEmpty()) {
+                    _ledgerImportState.value = LedgerImportUiState.Error(
+                        "اس فائل میں کوئی واضح تاریخ وار لین دین (ان/آؤٹ) نہیں مل سکا۔ براہِ کرم واضح PDF یا CSV فائل اپلوڈ کریں۔"
+                    )
+                } else {
+                    _ledgerImportState.value = LedgerImportUiState.Ready(parsed)
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Ledger document parsing timed out", e)
+                _ledgerImportState.value = LedgerImportUiState.Error(
+                    "فائل پڑھنے میں وقت زیادہ لگ گیا (Timeout)۔ انٹرنیٹ چیک کر کے دوبارہ کوشش کریں۔"
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Ledger document parsing failed", e)
+                _ledgerImportState.value = LedgerImportUiState.Error(
+                    e.localizedMessage ?: "فائل پڑھنے میں خرابی پیش آئی۔"
+                )
+            }
+        }
+    }
+
+    fun updateImportedRow(rowId: String, transform: (ImportedLedgerRow) -> ImportedLedgerRow) {
+        val current = _ledgerImportState.value as? LedgerImportUiState.Ready ?: return
+        val updatedRows = current.result.rows.map { row ->
+            if (row.id == rowId) transform(row) else row
+        }
+        _ledgerImportState.value = LedgerImportUiState.Ready(current.result.copy(rows = updatedRows))
+    }
+
+    fun toggleAllImportedRows(selected: Boolean) {
+        val current = _ledgerImportState.value as? LedgerImportUiState.Ready ?: return
+        val updatedRows = current.result.rows.map { it.copy(selected = selected) }
+        _ledgerImportState.value = LedgerImportUiState.Ready(current.result.copy(rows = updatedRows))
+    }
+
+    fun flipAllImportedDirections() {
+        val current = _ledgerImportState.value as? LedgerImportUiState.Ready ?: return
+        val updatedRows = current.result.rows.map { it.copy(isDebitOrPurchase = !it.isDebitOrPurchase) }
+        _ledgerImportState.value = LedgerImportUiState.Ready(current.result.copy(rows = updatedRows))
+    }
+
+    fun commitImportedCustomerLedger(
+        targetCustomerId: String?,
+        singlePartyName: String,
+        singlePartyPhone: String,
+        onComplete: () -> Unit = {}
+    ) {
+        val current = _ledgerImportState.value as? LedgerImportUiState.Ready ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.importCustomerLedgerBatch(
+                targetCustomerId = targetCustomerId,
+                singlePartyName = singlePartyName,
+                singlePartyPhone = singlePartyPhone,
+                rows = current.result.rows
+            )
+            _isBusy.value = false
+            result.onSuccess { count ->
+                _ledgerImportState.value = LedgerImportUiState.Idle
+                showMessage(
+                    "$count تاریخ وار انٹریاں کسٹمر کھاتہ میں شامل ہو گئیں",
+                    "$count date-wise entries imported to Customer Khata"
+                )
+                onComplete()
+            }.onFailure { err ->
+                showMessage(
+                    "کھاتہ امپورٹ ناکام: ${err.localizedMessage}",
+                    "Import failed: ${err.localizedMessage}"
+                )
+            }
+        }
+    }
+
+    fun commitImportedWholesalerLedger(
+        targetWholesalerId: String?,
+        singlePartyName: String,
+        singlePartyPhone: String,
+        singlePartyCity: String,
+        onComplete: () -> Unit = {}
+    ) {
+        val current = _ledgerImportState.value as? LedgerImportUiState.Ready ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            val result = repository.importWholesalerLedgerBatch(
+                targetWholesalerId = targetWholesalerId,
+                singlePartyName = singlePartyName,
+                singlePartyPhone = singlePartyPhone,
+                singlePartyCity = singlePartyCity,
+                rows = current.result.rows
+            )
+            _isBusy.value = false
+            result.onSuccess { count ->
+                _ledgerImportState.value = LedgerImportUiState.Idle
+                showMessage(
+                    "$count تاریخ وار انٹریاں ہول سیلر کھاتہ میں شامل ہو گئیں",
+                    "$count date-wise entries imported to Wholesaler Khata"
+                )
+                onComplete()
+            }.onFailure { err ->
+                showMessage(
+                    "ہول سیلر کھاتہ امپورٹ ناکام: ${err.localizedMessage}",
+                    "Wholesaler import failed: ${err.localizedMessage}"
+                )
             }
         }
     }

@@ -102,6 +102,7 @@ import com.example.data.CatalogNameMatcher
 import com.example.data.Customer
 import com.example.data.DailyCardBucket
 import com.example.data.MaryamRationCatalogData
+import com.example.data.UrduEnglishTransliterator
 import com.example.data.MonthlyCardBucket
 import com.example.data.PosGraphAnalytics
 import com.example.data.Product
@@ -1262,7 +1263,11 @@ fun MaryamRationCardScreen(
                                 val visibleMonthBars = monthChunks.getOrElse(safeMonthChartPage) { monthlyBuckets }
 
                                 Column(
-                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(bottom = 80.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Card(
@@ -1409,53 +1414,45 @@ fun MaryamRationCardScreen(
                                         }
                                     }
 
-                                    PagedViewport(
-                                        items = activeBucket.logs,
-                                        estimatedItemHeightDp = 64.dp,
-                                        currentPage = monthlyListPage,
-                                        onPageChange = { monthlyListPage = it },
-                                        language = language,
-                                        itemSpacingDp = 6.dp,
-                                        minItemsPerPage = 2,
-                                        maxItemsPerPage = 8,
-                                        testTagPrefix = "monthly",
-                                        accentColor = RationImperialGreen,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxWidth()
-                                            .testTag("monthly_cards_list"),
-                                        emptyContent = {
-                                            Text(
-                                                text = language.pick("اس مہینے میں کوئی کارڈ انٹری نہیں", "No card logs in this month"),
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    ) { entry ->
-                                        val entryFeeCut = PosGraphAnalytics.perCardGovtFeeCut(entry, feeRate)
-                                        Card(
-                                            modifier = Modifier.fillMaxWidth().clickable { onOpenReceipt(entry) },
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                    if (activeBucket.logs.isEmpty()) {
+                                        Text(
+                                            text = language.pick("اس مہینے میں کوئی کارڈ انٹری نہیں", "No card logs in this month"),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(16.dp)
+                                        )
+                                    } else {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().testTag("monthly_cards_list"),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(entry.beneficiaryName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                    LtrCodeText(
-                                                        text = "${entry.cardNumber.ifBlank { entry.cardUid }} • ${ReceiptFormatter.formatDateTime(entry.createdAt?.toDate()?.time ?: System.currentTimeMillis())}",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1
-                                                    )
-                                                }
-                                                Column(horizontalAlignment = Alignment.End) {
-                                                    Text(formatPkrExact(entry.totalAmount, language), fontWeight = FontWeight.ExtraBold, color = RationImperialGreen)
-                                                    Text(
-                                                        text = "${language.pick("فیس", "Fee")}: -${formatPkrExact(entryFeeCut, language)}",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = UdharCrimson,
-                                                        maxLines = 1
-                                                    )
+                                            activeBucket.logs.forEach { entry ->
+                                                val entryFeeCut = PosGraphAnalytics.perCardGovtFeeCut(entry, feeRate)
+                                                Card(
+                                                    modifier = Modifier.fillMaxWidth().clickable { onOpenReceipt(entry) },
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                                ) {
+                                                    Row(modifier = Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                                        Column(modifier = Modifier.weight(1f)) {
+                                                            Text(entry.beneficiaryName, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                            LtrCodeText(
+                                                                text = "${entry.cardNumber.ifBlank { entry.cardUid }} • ${ReceiptFormatter.formatDateTime(entry.createdAt?.toDate()?.time ?: System.currentTimeMillis())}",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                        Column(horizontalAlignment = Alignment.End) {
+                                                            Text(formatPkrExact(entry.totalAmount, language), fontWeight = FontWeight.ExtraBold, color = RationImperialGreen)
+                                                            Text(
+                                                                text = "${language.pick("فیس", "Fee")}: -${formatPkrExact(entryFeeCut, language)}",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = UdharCrimson,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -1533,7 +1530,11 @@ fun MaryamRationCardScreen(
                                     ?: activeDailyBucket.monthKey
 
                                 Column(
-                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(bottom = 80.dp),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Card(
@@ -1838,107 +1839,98 @@ fun MaryamRationCardScreen(
                                         modifier = Modifier.padding(horizontal = 4.dp)
                                     )
 
-                                    PagedViewport(
-                                        items = activeDailyBucket.logs,
-                                        estimatedItemHeightDp = 66.dp,
-                                        currentPage = dailyListPage,
-                                        onPageChange = { dailyListPage = it },
-                                        language = language,
-                                        itemSpacingDp = 6.dp,
-                                        minItemsPerPage = 2,
-                                        maxItemsPerPage = 8,
-                                        testTagPrefix = "daily",
-                                        accentColor = RationImperialGreen,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxWidth()
-                                            .testTag("daily_cards_list"),
-                                        emptyContent = {
-                                            Card(
-                                                modifier = Modifier.fillMaxWidth().testTag("daily_empty_state"),
-                                                shape = RoundedCornerShape(14.dp),
-                                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                    if (activeDailyBucket.logs.isEmpty()) {
+                                        Card(
+                                            modifier = Modifier.fillMaxWidth().testTag("daily_empty_state"),
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                                                verticalArrangement = Arrangement.Center,
+                                                horizontalAlignment = Alignment.CenterHorizontally
                                             ) {
-                                                Column(
-                                                    modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                                    verticalArrangement = Arrangement.Center,
-                                                    horizontalAlignment = Alignment.CenterHorizontally
-                                                ) {
-                                                    Icon(Icons.Default.CreditCard, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), modifier = Modifier.size(28.dp))
+                                                Icon(Icons.Default.CreditCard, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f), modifier = Modifier.size(28.dp))
+                                                Spacer(Modifier.size(4.dp))
+                                                Text(
+                                                    text = language.pick(
+                                                        "${activeDailyBucket.fullLabel} کو کوئی کارڈ انٹری نہیں ہوئی",
+                                                        "No cards recorded on ${activeDailyBucket.fullLabel}"
+                                                    ),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    textAlign = TextAlign.Center,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                Spacer(Modifier.size(6.dp))
+                                                OutlinedButton(onClick = { graphStep = 1 }) {
+                                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                                     Spacer(Modifier.size(4.dp))
-                                                    Text(
-                                                        text = language.pick(
-                                                            "${activeDailyBucket.fullLabel} کو کوئی کارڈ انٹری نہیں ہوئی",
-                                                            "No cards recorded on ${activeDailyBucket.fullLabel}"
-                                                        ),
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                        textAlign = TextAlign.Center,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                    Spacer(Modifier.size(6.dp))
-                                                    OutlinedButton(onClick = { graphStep = 1 }) {
-                                                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                                                        Spacer(Modifier.size(4.dp))
-                                                        Text(language.pick("فوری کارڈ اندراج کریں", "Log a Card Now"))
-                                                    }
+                                                    Text(language.pick("فوری کارڈ اندراج کریں", "Log a Card Now"))
                                                 }
                                             }
                                         }
-                                    ) { entry ->
-                                        val entryFeeCut = PosGraphAnalytics.perCardGovtFeeCut(entry, feeRate)
-                                        val entryTime = PosGraphAnalytics.formatTimeAmPm(entry.createdAt?.toDate()?.time ?: 0L)
-                                        val cardCode = entry.cardNumber.ifBlank { entry.cardUid.ifBlank { entry.billNumber } }
-                                        Card(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clickable { onOpenReceipt(entry) }
-                                                .testTag("daily_card_item_${entry.id}"),
-                                            shape = RoundedCornerShape(12.dp),
-                                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                    } else {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth().testTag("daily_cards_list"),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().padding(10.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                    Text(
-                                                        text = entry.beneficiaryName.ifBlank { language.pick("نامعلوم صارف", "Unknown Holder") },
-                                                        fontWeight = FontWeight.Bold,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    LtrCodeText(
-                                                        text = listOfNotNull(
-                                                            cardCode.takeIf { it.isNotBlank() },
-                                                            entry.cnic.takeIf { it.isNotBlank() },
-                                                            entryTime
-                                                        ).joinToString(" • "),
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                Column(horizontalAlignment = Alignment.End) {
-                                                    Text(
-                                                        text = formatPkrExact(entry.totalAmount, language),
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        color = RationImperialGreen
-                                                    )
-                                                    Text(
-                                                        text = buildString {
-                                                            append(language.pick("فیس: ", "Fee: "))
-                                                            append("-${formatPkrExact(entryFeeCut, language)}")
-                                                            if (entry.feeDeduction > 0.0) {
-                                                                append(" (+${formatPkrExact(entry.feeDeduction, language)})")
-                                                            }
-                                                        },
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = UdharCrimson,
-                                                        maxLines = 1
-                                                    )
+                                            activeDailyBucket.logs.forEach { entry ->
+                                                val entryFeeCut = PosGraphAnalytics.perCardGovtFeeCut(entry, feeRate)
+                                                val entryTime = PosGraphAnalytics.formatTimeAmPm(entry.createdAt?.toDate()?.time ?: 0L)
+                                                val cardCode = entry.cardNumber.ifBlank { entry.cardUid.ifBlank { entry.billNumber } }
+                                                Card(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable { onOpenReceipt(entry) }
+                                                        .testTag("daily_card_item_${entry.id}"),
+                                                    shape = RoundedCornerShape(12.dp),
+                                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                            Text(
+                                                                text = entry.beneficiaryName.ifBlank { language.pick("نامعلوم صارف", "Unknown Holder") },
+                                                                fontWeight = FontWeight.Bold,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                            LtrCodeText(
+                                                                text = listOfNotNull(
+                                                                    cardCode.takeIf { it.isNotBlank() },
+                                                                    entry.cnic.takeIf { it.isNotBlank() },
+                                                                    entryTime
+                                                                ).joinToString(" • "),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis
+                                                            )
+                                                        }
+                                                        Column(horizontalAlignment = Alignment.End) {
+                                                            Text(
+                                                                text = formatPkrExact(entry.totalAmount, language),
+                                                                fontWeight = FontWeight.ExtraBold,
+                                                                color = RationImperialGreen
+                                                            )
+                                                            Text(
+                                                                text = buildString {
+                                                                    append(language.pick("فیس: ", "Fee: "))
+                                                                    append("-${formatPkrExact(entryFeeCut, language)}")
+                                                                    if (entry.feeDeduction > 0.0) {
+                                                                        append(" (+${formatPkrExact(entry.feeDeduction, language)})")
+                                                                    }
+                                                                },
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = UdharCrimson,
+                                                                maxLines = 1
+                                                            )
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
@@ -2209,6 +2201,7 @@ fun MaryamRationCardScreen(
     if (showAddItemDialog || editingItem != null) {
         var nameUrdu by remember(editingItem?.id) { mutableStateOf(editingItem?.nameUrdu ?: "") }
         var nameEnglish by remember(editingItem?.id) { mutableStateOf(editingItem?.nameEnglish ?: "") }
+        var lastAutoEnglish by remember(editingItem?.id) { mutableStateOf(editingItem?.nameEnglish ?: "") }
         var unit by remember(editingItem?.id) { mutableStateOf(editingItem?.unit ?: "kg") }
         var priceStr by remember(editingItem?.id) { mutableStateOf(editingItem?.price?.toLong()?.toString() ?: "") }
         val duplicateMatch = remember(nameUrdu, nameEnglish, rationItems, editingItem?.id) {
@@ -2226,7 +2219,14 @@ fun MaryamRationCardScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = nameUrdu,
-                        onValueChange = { nameUrdu = it },
+                        onValueChange = { newUrdu ->
+                            nameUrdu = newUrdu
+                            if (nameEnglish.isBlank() || nameEnglish == lastAutoEnglish) {
+                                val auto = UrduEnglishTransliterator.transliterateOrTranslate(newUrdu)
+                                lastAutoEnglish = auto
+                                nameEnglish = auto
+                            }
+                        },
                         label = { Text("اردو نام*") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()

@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
@@ -102,6 +103,7 @@ import com.example.ui.theme.ProfitGreen
 import com.example.ui.theme.RationImperialGreen
 import com.example.ui.theme.SaffronSecondary
 import com.example.ui.theme.StockTerracotta
+import com.example.ui.theme.StockTerracottaDark
 import com.example.ui.theme.UdharCrimson
 import com.example.ui.theme.WarningAmber
 import com.example.viewmodel.ShopAnalytics
@@ -139,7 +141,8 @@ fun DashboardScreen(
     onEditOrder: (Order) -> Unit = {},
     onDeleteOrder: (Order) -> Unit = {},
     onOpenLowStockReport: () -> Unit = {},
-    settings: ShopSettings = ShopSettings()
+    settings: ShopSettings = ShopSettings(),
+    onOpenWholesalerKhata: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val customPhotoPath = remember { getSavedShopPhotoPath(context) }
@@ -478,6 +481,53 @@ fun DashboardScreen(
                             .weight(1f)
                             .fillMaxSize(),
                         onClick = onGoToStock
+                    )
+                }
+            }
+
+            // Dedicated Wholesaler Khata Button/Card
+            Card(
+                onClick = onOpenWholesalerKhata,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, GoldShimmer.copy(alpha = 0.5f)),
+                colors = CardDefaults.cardColors(containerColor = StockTerracottaDark.copy(alpha = 0.92f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .testTag("dashboard_wholesaler_khata_button")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Store,
+                            contentDescription = null,
+                            tint = GoldShimmer,
+                            modifier = Modifier.size(19.dp)
+                        )
+                        Text(
+                            text = language.pick(
+                                "ہول سیلر کھاتہ (مال کی خریداری، ادھار و ادائیگیاں)",
+                                "Wholesaler Ledger (Purchases & Payments)"
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
+                        )
+                    }
+                    Text(
+                        text = language.pick("کھولیں ←", "Open →"),
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = GoldShimmer
                     )
                 }
             }

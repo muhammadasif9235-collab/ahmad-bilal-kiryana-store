@@ -16,6 +16,7 @@ import com.example.data.local.ShopLocalDatabase
 import com.example.data.local.StockMovementEntity
 import com.example.data.local.WholesalerEntity
 import com.example.data.local.WholesalerLedgerEntryEntity
+import com.example.ai.ImportedLedgerRow
 import com.example.data.local.toFirebaseTimestamp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -2523,6 +2524,208 @@ class ShopRepository(
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Error deleting wholesaler entry", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun importCustomerLedgerBatch(
+        targetCustomerId: String?,
+        singlePartyName: String,
+        singlePartyPhone: String,
+        rows: List<ImportedLedgerRow>
+    ): Result<Int> {
+        val validRows = rows.filter { it.selected && it.amount > 0.0 }
+        if (validRows.isEmpty()) {
+            return Result.failure(IllegalArgumentException("No selected ledger entries to import"))
+        }
+        val now = System.currentTimeMillis()
+        return try {
+            localDb.withTransaction {
+                val existingCustomers = dao.getAllCustomersOnce().toMutableList()
+                val grouped = mutableMapOf<String, MutableList<ImportedLedgerRow>>()
+
+                suspend fun resolveCustomer(preferredId: String?, partyLabel: String): CustomerEntity {
+                    if (!preferredId.isNullOrBlank()) {
+                        existingCustomers.firstOrNull { it.id == preferredId }?.let { return it }
+                    }
+                    val cleanName = partyLabel.trim().ifBlank { singlePartyName.trim() }
+                        .ifBlank { "درآمد شدہ کسٹمر" }
+                        .take(100)
+                    existingCustomers.firstOrNull {
+                        it.name.trim().equals(cleanName, ignoreCase = true)
+                    }?.let { return it }
+
+                    val created = CustomerEntity(
+                        id = newId(),
+                        name = cleanName,
+                        phone = singlePartyPhone.trim().take(30),
+                        address = "",
+                        balance = 0.0,
+                        createdAtMs = now,
+                        updatedAtMs = now
+                    )
+                    dao.upsertCustomer(created)
+                    existingCustomers.add(created)
+                    return created
+                }
+
+                for (row in validRows) {
+                    val cust = resolveCustomer(
+                        preferredId = targetCustomerId,
+                        partyLabel = if (!targetCustomerId.isNullOrBlank()) "" else row.partyName
+                    )
+                    grouped.getOrPut(cust.id) { mutableListOf() }.add(row)
+                }
+
+                for ((custId, custRows) in grouped) {
+                    val cust = existingCustomers.first { it.id == custId }
+                    val newEntities = custRows.map { row ->
+                        val noteText = buildString {
+                            if (row.invoiceOrRef.isNotBlank()) append("#${row.invoiceOrRef} ")
+                            append(row.note.ifBlank { "PDF/File Import (${row.dateIso})" })
+                        }.trim().take(300)
+                        LedgerEntryEntity(
+                            id = newId(),
+                            customerId = cust.id,
+                            customerName = cust.name.take(100),
+                            entryType = if (row.isDebitOrPurchase) LedgerEntryType.DEBIT.name else LedgerEntryType.CREDIT.name,
+                            amount = row.amount.coerceIn(0.01, 100_000_000.0),
+                            balanceAfter = 0.0,
+                            orderId = row.invoiceOrRef.take(60),
+                            note = noteText,
+                            createdAtMs = if (row.timestampMs > 0L) row.timestampMs else now
+                        )
+                    }
+                    val existing = dao.getLedgerEntriesByCustomerOnce(custId)
+                    val sorted = (existing + newEntities).sortedWith(
+                        compareBy<LedgerEntryEntity> { it.createdAtMs }.thenBy { it.id }
+                    )
+                    var running = 0.0
+                    val recalculated = sorted.map { item ->
+                        running = if (item.entryType == LedgerEntryType.DEBIT.name) {
+                            (running + item.amount).coerceIn(-100_000_000.0, 100_000_000.0)
+                        } else {
+                            (running - item.amount).coerceIn(-100_000_000.0, 100_000_000.0)
+                        }
+                        item.copy(balanceAfter = running)
+                    }
+                    dao.upsertLedgerEntries(recalculated)
+                    dao.updateCustomerBalance(custId, running, now)
+                }
+            }
+            Result.success(validRows.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Error importing customer ledger batch", e)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun importWholesalerLedgerBatch(
+        targetWholesalerId: String?,
+        singlePartyName: String,
+        singlePartyPhone: String,
+        singlePartyCity: String,
+        rows: List<ImportedLedgerRow>
+    ): Result<Int> {
+        val validRows = rows.filter { it.selected && it.amount > 0.0 }
+        if (validRows.isEmpty()) {
+            return Result.failure(IllegalArgumentException("No selected wholesaler entries to import"))
+        }
+        val now = System.currentTimeMillis()
+        return try {
+            localDb.withTransaction {
+                val existingWs = dao.getAllWholesalersOnce().toMutableList()
+                val grouped = mutableMapOf<String, MutableList<ImportedLedgerRow>>()
+
+                suspend fun resolveWholesaler(preferredId: String?, partyLabel: String): WholesalerEntity {
+                    if (!preferredId.isNullOrBlank()) {
+                        existingWs.firstOrNull { it.id == preferredId }?.let { return it }
+                    }
+                    val cleanName = partyLabel.trim().ifBlank { singlePartyName.trim() }
+                        .ifBlank { "درآمد شدہ ہول سیلر" }
+                        .take(120)
+                    existingWs.firstOrNull {
+                        it.name.trim().equals(cleanName, ignoreCase = true)
+                    }?.let { return it }
+
+                    val created = WholesalerEntity(
+                        id = newId(),
+                        name = cleanName,
+                        phone = singlePartyPhone.trim().take(30),
+                        cityOrMarket = singlePartyCity.trim().take(120),
+                        notes = "PDF/File Import",
+                        totalPurchased = 0.0,
+                        totalPaid = 0.0,
+                        payableBalance = 0.0,
+                        createdAtMs = now,
+                        updatedAtMs = now
+                    )
+                    dao.upsertWholesaler(created)
+                    existingWs.add(created)
+                    return created
+                }
+
+                for (row in validRows) {
+                    val ws = resolveWholesaler(
+                        preferredId = targetWholesalerId,
+                        partyLabel = if (!targetWholesalerId.isNullOrBlank()) "" else row.partyName
+                    )
+                    grouped.getOrPut(ws.id) { mutableListOf() }.add(row)
+                }
+
+                for ((wsId, wsRows) in grouped) {
+                    val ws = existingWs.first { it.id == wsId }
+                    val newEntities = wsRows.map { row ->
+                        val dateMs = if (row.timestampMs > 0L) row.timestampMs else now
+                        WholesalerLedgerEntryEntity(
+                            id = newId(),
+                            wholesalerId = ws.id,
+                            wholesalerName = ws.name.take(120),
+                            entryType = if (row.isDebitOrPurchase) WholesalerEntryType.STOCK_IN.name else WholesalerEntryType.PAYMENT_OUT.name,
+                            invoiceNumber = row.invoiceOrRef.take(60),
+                            description = row.note.ifBlank { "PDF/File Import (${row.dateIso})" }.take(300),
+                            paymentSource = DailyPaymentSource.CASH.name,
+                            referenceId = row.invoiceOrRef.take(100),
+                            amount = row.amount.coerceIn(0.01, 100_000_000.0),
+                            balanceAfter = 0.0,
+                            entryDateMs = dateMs,
+                            createdAtMs = now
+                        )
+                    }
+                    val existing = dao.getWholesalerEntriesByWholesalerOnce(wsId)
+                    val sorted = (existing + newEntities).sortedWith(
+                        compareBy<WholesalerLedgerEntryEntity> { it.entryDateMs }.thenBy { it.createdAtMs }
+                    )
+                    var runningPurchased = 0.0
+                    var runningPaid = 0.0
+                    var runningBalance = 0.0
+                    val recalculated = sorted.map { item ->
+                        if (item.entryType == WholesalerEntryType.STOCK_IN.name) {
+                            runningPurchased += item.amount
+                            runningBalance += item.amount
+                        } else {
+                            runningPaid += item.amount
+                            runningBalance -= item.amount
+                        }
+                        item.copy(balanceAfter = runningBalance)
+                    }
+                    dao.upsertWholesalerEntries(recalculated)
+                    dao.updateWholesalerTotals(
+                        id = wsId,
+                        totalPurchased = runningPurchased,
+                        totalPaid = runningPaid,
+                        payableBalance = runningBalance,
+                        updatedAtMs = now
+                    )
+                }
+            }
+            Result.success(validRows.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Error importing wholesaler ledger batch", e)
             Result.failure(e)
         }
     }

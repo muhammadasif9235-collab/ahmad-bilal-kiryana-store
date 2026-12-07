@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import android.net.Uri
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -34,11 +35,13 @@ import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -48,10 +51,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.example.ai.ImportedAccountKind
+import com.example.ai.ImportedLedgerRow
+import com.example.ai.LedgerImportUiState
+import com.example.data.DailyPaymentSource
+import com.example.data.Wholesaler
+import com.example.data.WholesalerEntryType
+import com.example.data.WholesalerLedgerEntry
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -114,13 +127,33 @@ fun KhataScreen(
     onEditOrder: (Order) -> Unit = {},
     onUpdateTransaction: (LedgerEntry, LedgerEntryType, Double, String) -> Unit = { _, _, _, _ -> },
     onDeleteTransaction: (LedgerEntry) -> Unit = {},
-    onDeleteCustomer: (String) -> Unit = {}
+    onDeleteCustomer: (String) -> Unit = {},
+    wholesalers: List<Wholesaler> = emptyList(),
+    wholesalerEntries: List<WholesalerLedgerEntry> = emptyList(),
+    initialKhataTab: Int = 0,
+    onSaveWholesaler: (String?, String, String, String, String) -> Unit = { _, _, _, _, _ -> },
+    onDeleteWholesaler: (String) -> Unit = {},
+    onRecordWholesalerEntry: (Wholesaler, WholesalerEntryType, Double, String, String, DailyPaymentSource, String, Long, (WholesalerLedgerEntry) -> Unit) -> Unit = { _, _, _, _, _, _, _, _, _ -> },
+    onUpdateWholesalerEntry: (WholesalerLedgerEntry, WholesalerEntryType, Double, String, String, DailyPaymentSource, String) -> Unit = { _, _, _, _, _, _, _ -> },
+    onDeleteWholesalerEntry: (WholesalerLedgerEntry) -> Unit = {},
+    ledgerImportState: LedgerImportUiState = LedgerImportUiState.Idle,
+    isBusy: Boolean = false,
+    onParseLedgerDocument: (android.content.Context, Uri, ImportedAccountKind) -> Unit = { _, _, _ -> },
+    onResetLedgerImport: () -> Unit = {},
+    onUpdateImportedRow: (String, (ImportedLedgerRow) -> ImportedLedgerRow) -> Unit = { _, _ -> },
+    onToggleAllImportedRows: (Boolean) -> Unit = {},
+    onFlipAllImportedDirections: () -> Unit = {},
+    onCommitCustomerImport: (String?, String, String, () -> Unit) -> Unit = { _, _, _, _ -> },
+    onCommitWholesalerImport: (String?, String, String, String, () -> Unit) -> Unit = { _, _, _, _, _ -> }
 ) {
     val context = LocalContext.current
+    var activeKhataTab by remember(initialKhataTab) { mutableIntStateOf(initialKhataTab) }
     var searchQuery by remember { mutableStateOf("") }
     var customerPage by remember { mutableIntStateOf(0) }
     var showAddCustomerDialog by remember { mutableStateOf(false) }
     var selectedCustomerId by remember { mutableStateOf<String?>(null) }
+    var showImportDialog by remember { mutableStateOf(false) }
+    var importInitialKind by remember { mutableStateOf(ImportedAccountKind.CUSTOMER) }
 
     val selectedCustomer = remember(customers, selectedCustomerId) {
         customers.firstOrNull { it.id == selectedCustomerId }
@@ -149,8 +182,51 @@ fun KhataScreen(
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 2.dp)
+            ) {
+                SegmentedButton(
+                    selected = activeKhataTab == 0,
+                    onClick = { activeKhataTab = 0 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                ) {
+                    Text(
+                        text = language.pick("گاہک کھاتہ (لینے ہیں)", "Customers (Receivable)"),
+                        fontWeight = if (activeKhataTab == 0) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+                SegmentedButton(
+                    selected = activeKhataTab == 1,
+                    onClick = { activeKhataTab = 1 },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                ) {
+                    Text(
+                        text = language.pick("ہول سیلر کھاتہ (دینے ہیں)", "Wholesalers (Payable)"),
+                        fontWeight = if (activeKhataTab == 1) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
+
+            if (activeKhataTab == 1) {
+                WholesalerKhataView(
+                    language = language,
+                    wholesalers = wholesalers,
+                    wholesalerEntries = wholesalerEntries,
+                    onSaveWholesaler = onSaveWholesaler,
+                    onDeleteWholesaler = onDeleteWholesaler,
+                    onRecordWholesalerEntry = onRecordWholesalerEntry,
+                    onUpdateWholesalerEntry = onUpdateWholesalerEntry,
+                    onDeleteWholesalerEntry = onDeleteWholesalerEntry,
+                    onOpenPdfImport = {
+                        importInitialKind = ImportedAccountKind.WHOLESALER
+                        showImportDialog = true
+                    }
+                )
+            } else {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(1.2.dp, GoldShimmer.copy(alpha = 0.7f)),
                 colors = CardDefaults.cardColors(containerColor = Color.Transparent)
@@ -200,25 +276,53 @@ fun KhataScreen(
                 }
             }
 
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = {
-                    searchQuery = it
-                    customerPage = 0
-                },
-                placeholder = { Text(language.pick("کسٹمر کا نام یا فون نمبر تلاش کریں...", "Search customer name or phone...")) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedBorderColor = KhataRoyalIndigo
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("khata_search_input")
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = {
+                        searchQuery = it
+                        customerPage = 0
+                    },
+                    placeholder = { Text(language.pick("کسٹمر کا نام یا فون نمبر تلاش کریں...", "Search customer name or phone...")) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                        focusedBorderColor = KhataRoyalIndigo
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("khata_search_input")
+                )
+                FilledTonalButton(
+                    onClick = {
+                        importInitialKind = ImportedAccountKind.CUSTOMER
+                        showImportDialog = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+                    modifier = Modifier.testTag("khata_open_pdf_import_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.UploadFile,
+                        contentDescription = language.pick("پی ڈی ایف / فائل امپورٹ", "Import PDF / File"),
+                        tint = KhataRoyalIndigo,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.size(4.dp))
+                    Text(
+                        text = language.pick("PDF امپورٹ", "Import"),
+                        fontWeight = FontWeight.Bold,
+                        color = KhataRoyalIndigo
+                    )
+                }
+            }
 
             PagedViewport(
                 items = filteredCustomers,
@@ -351,17 +455,20 @@ fun KhataScreen(
                 }
             }
         }
+    }
 
-        FloatingActionButton(
-            onClick = { showAddCustomerDialog = true },
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = Color.White,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 62.dp)
-                .testTag("add_customer_fab")
-        ) {
-            Icon(Icons.Default.Add, contentDescription = language.pick("نیا کسٹمر", "Add Customer"))
+        if (activeKhataTab == 0) {
+            FloatingActionButton(
+                onClick = { showAddCustomerDialog = true },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = Color.White,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 18.dp, bottom = 62.dp)
+                    .testTag("add_customer_fab")
+            ) {
+                Icon(Icons.Default.Add, contentDescription = language.pick("نیا کسٹمر", "Add Customer"))
+            }
         }
     }
 
@@ -397,6 +504,38 @@ fun KhataScreen(
                 selectedCustomerId = null
             },
             onDismiss = { selectedCustomerId = null }
+        )
+    }
+
+    if (showImportDialog) {
+        LedgerImportDialog(
+            language = language,
+            initialKind = importInitialKind,
+            preselectedCustomerId = if (activeKhataTab == 0) selectedCustomerId else null,
+            customers = customers,
+            wholesalers = wholesalers,
+            importState = ledgerImportState,
+            isBusy = isBusy,
+            onPickDocument = { uri, kind ->
+                onParseLedgerDocument(context, uri, kind)
+            },
+            onUpdateRow = onUpdateImportedRow,
+            onToggleAllRows = onToggleAllImportedRows,
+            onFlipAllDirections = onFlipAllImportedDirections,
+            onCommitCustomerImport = { targetCustomerId, partyName, partyPhone ->
+                onCommitCustomerImport(targetCustomerId, partyName, partyPhone) {
+                    showImportDialog = false
+                }
+            },
+            onCommitWholesalerImport = { targetWholesalerId, partyName, partyPhone, partyCity ->
+                onCommitWholesalerImport(targetWholesalerId, partyName, partyPhone, partyCity) {
+                    showImportDialog = false
+                }
+            },
+            onDismiss = {
+                onResetLedgerImport()
+                showImportDialog = false
+            }
         )
     }
 }

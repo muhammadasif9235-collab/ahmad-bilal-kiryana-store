@@ -59,6 +59,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -81,6 +82,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import com.example.ai.configureAppCheck
 import com.example.auth.AuthScreen
 import com.example.auth.FingerprintAppLockScreen
 import com.example.auth.ForceUpdateGateDialog
@@ -177,6 +179,7 @@ class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        configureAppCheck(this, intent)
         enableEdgeToEdge()
 
         val appCtx = applicationContext
@@ -268,6 +271,9 @@ fun KiryanaShopApp(
     val rationItemsState by viewModel.rationItemsState.collectAsStateWithLifecycle()
     val rationBillsState by viewModel.rationCardBillsState.collectAsStateWithLifecycle()
     val dailyCashState by viewModel.dailyCashEntriesState.collectAsStateWithLifecycle()
+    val wholesalersState by viewModel.wholesalersState.collectAsStateWithLifecycle()
+    val wholesalerEntriesState by viewModel.wholesalerEntriesState.collectAsStateWithLifecycle()
+    val ledgerImportState by viewModel.ledgerImportState.collectAsStateWithLifecycle()
     val usedProductIds by viewModel.usedInStockOrPosIds.collectAsStateWithLifecycle()
     val stockDuplicateSummary by viewModel.stockDuplicateSummary.collectAsStateWithLifecycle()
 
@@ -286,6 +292,8 @@ fun KiryanaShopApp(
     val customers = (customersState as? UiState.Success)?.data ?: emptyList()
     val orders = (ordersState as? UiState.Success)?.data ?: emptyList()
     val ledgerEntries = (ledgerState as? UiState.Success)?.data ?: emptyList()
+    val wholesalers = (wholesalersState as? UiState.Success)?.data ?: emptyList()
+    val wholesalerEntries = (wholesalerEntriesState as? UiState.Success)?.data ?: emptyList()
     val stockMovements = (stockMovementsState as? UiState.Success)?.data ?: emptyList()
     val donations = (donationsState as? UiState.Success)?.data ?: emptyList()
     val rationItems = (rationItemsState as? UiState.Success)?.data ?: emptyList()
@@ -318,6 +326,7 @@ fun KiryanaShopApp(
         )
     }
     var showBusinessSetup by rememberSaveable { mutableStateOf(false) }
+    var khataInitialTab by rememberSaveable { mutableIntStateOf(0) }
 
     var isAppUnlocked by remember {
         mutableStateOf(!ShopSecurityVault.isAppLockEnabled(context))
@@ -709,7 +718,14 @@ fun KiryanaShopApp(
                                                 onGoToBilling = { currentDestination = ShopDestination.BILLING },
                                                 onOpenBarcodeScanner = { showBarcodeScanner = true },
                                                 onGoToStock = { currentDestination = ShopDestination.STOCK },
-                                                onGoToKhata = { currentDestination = ShopDestination.KHATA },
+                                                onGoToKhata = {
+                                                    khataInitialTab = 0
+                                                    currentDestination = ShopDestination.KHATA
+                                                },
+                                                onOpenWholesalerKhata = {
+                                                    khataInitialTab = 1
+                                                    currentDestination = ShopDestination.KHATA
+                                                },
                                                 onOpenMaryamRationCard = { currentDestination = ShopDestination.RATION_CARD },
                                                 onOpenRationFund = { currentDestination = ShopDestination.RATION_FUND },
                                                 onSyncGujratRates = { viewModel.syncGujratMarketRates() },
@@ -833,7 +849,24 @@ fun KiryanaShopApp(
                                                 onEditOrder = { order -> editingOrder = order },
                                                 onUpdateTransaction = viewModel::updateCustomerTransaction,
                                                 onDeleteTransaction = viewModel::deleteCustomerTransaction,
-                                                onDeleteCustomer = viewModel::deleteCustomer
+                                                onDeleteCustomer = viewModel::deleteCustomer,
+                                                wholesalers = wholesalers,
+                                                wholesalerEntries = wholesalerEntries,
+                                                initialKhataTab = khataInitialTab,
+                                                onSaveWholesaler = viewModel::saveWholesaler,
+                                                onDeleteWholesaler = viewModel::deleteWholesaler,
+                                                onRecordWholesalerEntry = viewModel::recordWholesalerEntry,
+                                                onUpdateWholesalerEntry = viewModel::updateWholesalerEntry,
+                                                onDeleteWholesalerEntry = viewModel::deleteWholesalerEntry,
+                                                ledgerImportState = ledgerImportState,
+                                                isBusy = isBusy,
+                                                onParseLedgerDocument = viewModel::parseLedgerDocument,
+                                                onResetLedgerImport = viewModel::resetLedgerImportState,
+                                                onUpdateImportedRow = viewModel::updateImportedRow,
+                                                onToggleAllImportedRows = viewModel::toggleAllImportedRows,
+                                                onFlipAllImportedDirections = viewModel::flipAllImportedDirections,
+                                                onCommitCustomerImport = viewModel::commitImportedCustomerLedger,
+                                                onCommitWholesalerImport = viewModel::commitImportedWholesalerLedger
                                             )
                                         }
 
