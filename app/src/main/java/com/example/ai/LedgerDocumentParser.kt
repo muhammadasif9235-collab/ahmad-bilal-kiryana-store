@@ -77,6 +77,9 @@ object LedgerDocumentParser {
     private const val MAX_INLINE_BYTES = 18 * 1024 * 1024 // 18 MB safety cap (< 20MB limit)
     private const val MAX_TEXT_CHARS = 45_000
 
+    @Volatile
+    private var appCheckAttestationBlocked = false
+
     private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
     private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
     private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
@@ -215,30 +218,44 @@ object LedgerDocumentParser {
         val mimeType = (resolver.getType(uri) ?: "").lowercase(Locale.ROOT)
         val lowerName = fileName.lowercase(Locale.ROOT)
 
+        val isPdf = mimeType == "application/pdf" || lowerName.endsWith(".pdf")
+        val isImage = mimeType.startsWith("image/") ||
+            lowerName.endsWith(".png") || lowerName.endsWith(".jpg") ||
+            lowerName.endsWith(".jpeg") || lowerName.endsWith(".webp")
+
+        val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
+            ?: throw IllegalStateException("فائل کھولی نہ جا سکی (Could not open file)")
+        if (rawBytes.isEmpty()) {
+            throw IllegalStateException("منتخب فائل خالی ہے (Selected file is empty)")
+        }
+        if (isPdf && rawBytes.size > MAX_INLINE_BYTES) {
+            throw IllegalStateException("PDF فائل 18MB سے بڑی ہے، براہِ کرم چھوٹی فائل منتخب کریں")
+        }
+
         val promptHeader = """
             Analyze this uploaded ledger file ("$fileName").
             User opened this import from the ${if (hintKind == ImportedAccountKind.WHOLESALER) "Wholesaler Payable Khata" else "Customer Receivable Khata"} tab.
             Extract all date-wise transactions cleanly in JSON format.
         """.trimIndent()
 
+        // Fast-path local parsing if App Check attestation already returned 403 on this non-Play build
+        if (appCheckAttestationBlocked && !isImage) {
+            return@withContext parseLocallyOrThrowFriendly(
+                context = context,
+                fileName = fileName,
+                mimeType = mimeType,
+                bytes = rawBytes,
+                hintKind = hintKind
+            )
+        }
+
         val aiContent = when {
-            mimeType == "application/pdf" || lowerName.endsWith(".pdf") -> {
-                val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw IllegalStateException("فائل کھولی نہ جا سکی (Could not open PDF)")
-                if (bytes.isEmpty()) throw IllegalStateException("منتخب PDF فائل خالی ہے (PDF is empty)")
-                if (bytes.size > MAX_INLINE_BYTES) {
-                    throw IllegalStateException("PDF فائل 18MB سے بڑی ہے، براہِ کرم چھوٹی فائل منتخب کریں")
-                }
-                content {
-                    inlineData(bytes, "application/pdf")
-                    text(promptHeader)
-                }
+            isPdf -> content {
+                inlineData(rawBytes, "application/pdf")
+                text(promptHeader)
             }
 
-            mimeType.startsWith("image/") ||
-                lowerName.endsWith(".png") || lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg") || lowerName.endsWith(".webp") -> {
-                val rawBytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw IllegalStateException("تصویر کھولی نہ جا سکی (Could not open image)")
+            isImage -> {
                 val bitmap = decodeScaledBitmap(rawBytes, maxDimension = 1600)
                     ?: throw IllegalStateException("تصویر پڑھی نہ جا سکی (Invalid image format)")
                 content {
@@ -248,8 +265,7 @@ object LedgerDocumentParser {
             }
 
             else -> {
-                val textBody = resolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    ?: throw IllegalStateException("فائل پڑھی نہ جا سکی (Could not read text/CSV file)")
+                val textBody = rawBytes.toString(Charsets.UTF_8)
                 if (textBody.isBlank()) throw IllegalStateException("فائل میں کوئی تحریر موجود نہیں ہے")
                 val safeText = textBody.take(MAX_TEXT_CHARS)
                 content {
@@ -258,26 +274,82 @@ object LedgerDocumentParser {
             }
         }
 
-        ensureValidAppCheckToken(forceRefresh = false)
+        try {
+            ensureValidAppCheckToken(forceRefresh = false)
 
-        val jsonString = try {
-            streamLedgerJson(aiContent)
-        } catch (e: Exception) {
-            val msg = e.message.orEmpty().lowercase(Locale.ROOT)
-            if ("app check" in msg) {
-                Log.w(TAG, "AI call rejected App Check token; forcing token refresh and retrying once", e)
-                ensureValidAppCheckToken(forceRefresh = true)
+            val jsonString = try {
                 streamLedgerJson(aiContent)
-            } else {
-                throw e
+            } catch (e: Exception) {
+                if (isAppCheckFailure(e)) {
+                    Log.w(TAG, "AI call rejected App Check token; forcing token refresh and retrying once", e)
+                    ensureValidAppCheckToken(forceRefresh = true)
+                    streamLedgerJson(aiContent)
+                } else {
+                    throw e
+                }
             }
-        }
 
-        if (jsonString.isBlank()) {
-            throw IllegalStateException("AI ماڈل سے کوئی جواب موصول نہیں ہوا (Empty response)")
-        }
+            if (jsonString.isBlank()) {
+                throw IllegalStateException("AI ماڈل سے کوئی جواب موصول نہیں ہوا (Empty response)")
+            }
 
-        parseJsonResult(fileName = fileName, jsonString = jsonString, hintKind = hintKind)
+            val parsed = parseJsonResult(fileName = fileName, jsonString = jsonString, hintKind = hintKind)
+            if (parsed.rows.isNotEmpty() || isImage) {
+                return@withContext parsed
+            }
+            // If cloud returned 0 rows for a PDF/CSV, also check local parser
+            val localBackup = runCatching {
+                LocalLedgerFileParser.parseBytes(context, fileName, mimeType, rawBytes, hintKind).result
+            }.getOrNull()
+            localBackup ?: parsed
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Cloud parsing timed out; attempting local fallback", e)
+            if (!isImage) {
+                return@withContext parseLocallyOrThrowFriendly(
+                    context = context,
+                    fileName = fileName,
+                    mimeType = mimeType,
+                    bytes = rawBytes,
+                    hintKind = hintKind
+                )
+            }
+            throw IllegalStateException("فائل پڑھنے میں وقت زیادہ لگ گیا۔ براہِ کرم انٹرنیٹ چیک کر کے دوبارہ کوشش کریں یا PDF/CSV فائل منتخب کریں۔")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isAppCheckFailure(e)) {
+                appCheckAttestationBlocked = true
+                Log.w(TAG, "App Check attestation failed on this build; using on-device parser fallback", e)
+                if (isImage) {
+                    throw IllegalStateException(
+                        "تصویر سے خودکار اندراج کے لیے پلے اسٹور والی تصدیق درکار ہے۔ اس فون پر براہِ کرم کھاتہ ایپ کی PDF یا CSV فائل منتخب کریں۔"
+                    )
+                }
+                return@withContext parseLocallyOrThrowFriendly(
+                    context = context,
+                    fileName = fileName,
+                    mimeType = mimeType,
+                    bytes = rawBytes,
+                    hintKind = hintKind
+                )
+            }
+
+            // On any cloud/network/offline failure for PDF/CSV/TXT, always recover or fail with clean Urdu guidance
+            if (!isImage) {
+                Log.w(TAG, "Cloud parsing failed (${e.javaClass.simpleName}); falling back to on-device parser", e)
+                return@withContext parseLocallyOrThrowFriendly(
+                    context = context,
+                    fileName = fileName,
+                    mimeType = mimeType,
+                    bytes = rawBytes,
+                    hintKind = hintKind
+                )
+            }
+            throw IllegalStateException(
+                "تصویر پڑھنے میں عارضی مسئلہ پیش آیا۔ براہِ کرم انٹرنیٹ چیک کریں یا کھاتہ ایپ کی PDF / CSV فائل منتخب کریں۔"
+            )
+        }
     }
 
     private fun parseJsonResult(
@@ -410,19 +482,80 @@ object LedgerDocumentParser {
         }
     }
 
+    private fun parseLocallyOrThrowFriendly(
+        context: Context,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray,
+        hintKind: ImportedAccountKind
+    ): ParsedLedgerResult {
+        val outcome = LocalLedgerFileParser.parseBytes(
+            context = context,
+            fileName = fileName,
+            mimeType = mimeType,
+            bytes = bytes,
+            hintKind = hintKind
+        )
+        if (outcome.result != null && outcome.result.rows.isNotEmpty()) {
+            return outcome.result
+        }
+        if (outcome.isImageOnlyPdf) {
+            throw IllegalStateException(
+                "اس پی ڈی ایف میں پڑھنے کے قابل ٹیکسٹ موجود نہیں ہے (ممکن ہے یہ اسکین تصویر ہو)۔ براہِ کرم کھاتہ ایپ سے براہِ راست ایکسپورٹ کی گئی PDF یا CSV فائل منتخب کریں۔"
+            )
+        }
+        throw IllegalStateException(
+            "اس فائل میں واضح تاریخ وار لین دین (ادھار / وصولی) نہیں مل سکا۔ براہِ کرم درست کھاتہ PDF یا CSV فائل منتخب کریں۔"
+        )
+    }
+
+    private fun isAppCheckFailure(e: Throwable): Boolean {
+        var cur: Throwable? = e
+        while (cur != null) {
+            if (cur is AppCheckAttestationException) return true
+            val className = cur::class.java.name.lowercase(Locale.ROOT)
+            val msg = cur.message.orEmpty().lowercase(Locale.ROOT)
+            if ("appcheck" in className ||
+                "app check" in msg ||
+                "app attestation" in msg ||
+                "attestation failed" in msg ||
+                "attestation" in msg ||
+                "play_integrity" in msg ||
+                "playintegrity" in msg ||
+                "recaptcha" in msg ||
+                "permission_denied" in msg ||
+                "unauthenticated" in msg ||
+                Regex("\\b403\\b").containsMatchIn(msg)
+            ) {
+                return true
+            }
+            cur = cur.cause
+        }
+        return false
+    }
+
+    private class AppCheckAttestationException(message: String, cause: Throwable? = null) :
+        IllegalStateException(message, cause)
+
     private suspend fun ensureValidAppCheckToken(forceRefresh: Boolean) {
         try {
-            val token = awaitTask(FirebaseAppCheck.getInstance().getAppCheckToken(forceRefresh))
+            val token = withTimeout(10_000L) {
+                awaitTask(FirebaseAppCheck.getInstance().getAppCheckToken(forceRefresh))
+            }
             if (token.token.isBlank()) {
-                throw IllegalStateException("Firebase App Check returned an empty token.")
+                throw AppCheckAttestationException("App Check returned an empty token.")
             }
             Log.d(TAG, "Firebase App Check token obtained (forceRefresh=$forceRefresh, len=${token.token.length})")
+        } catch (e: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Firebase App Check token fetch timed out (forceRefresh=$forceRefresh)")
+            throw AppCheckAttestationException("App Check timed out.", e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Firebase App Check token fetch failed (forceRefresh=$forceRefresh)", e)
-            throw IllegalStateException(
-                "App Check Error (${e.javaClass.simpleName}): ${e.localizedMessage ?: e.message ?: "Unknown"}",
+            Log.w(TAG, "Firebase App Check token fetch failed (forceRefresh=$forceRefresh)", e)
+            throw AppCheckAttestationException(
+                e.localizedMessage ?: e.message ?: "App Check failed",
                 e
             )
         }
