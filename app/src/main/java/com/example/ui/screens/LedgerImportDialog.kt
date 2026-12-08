@@ -12,11 +12,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -160,16 +164,28 @@ fun LedgerImportDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false)
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
     ) {
-        Surface(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
                 .padding(horizontal = 8.dp, vertical = 14.dp),
-            shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.background
+            contentAlignment = Alignment.Center
         ) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.94f),
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.background
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
                 // Header Banner
                 Box(
                     modifier = Modifier
@@ -461,14 +477,24 @@ fun LedgerImportDialog(
                                     onClick = { targetKind = ImportedAccountKind.CUSTOMER },
                                     shape = SegmentedButtonDefaults.itemShape(0, 2)
                                 ) {
-                                    Text(language.pick("گاہک کھاتہ (لینے ہیں)", "Customer Khata"))
+                                    Text(
+                                        text = language.pick("گاہک کھاتہ (لینے ہیں)", "Customer Khata"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                                 SegmentedButton(
                                     selected = targetKind == ImportedAccountKind.WHOLESALER,
                                     onClick = { targetKind = ImportedAccountKind.WHOLESALER },
                                     shape = SegmentedButtonDefaults.itemShape(1, 2)
                                 ) {
-                                    Text(language.pick("ہول سیلر کھاتہ (دینے ہیں)", "Wholesaler Khata"))
+                                    Text(
+                                        text = language.pick("ہول سیلر کھاتہ (دینے ہیں)", "Wholesaler Khata"),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
                             }
 
@@ -801,7 +827,8 @@ fun LedgerImportDialog(
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(50.dp)
+                                    .padding(top = 2.dp, bottom = 4.dp)
+                                    .height(52.dp)
                                     .testTag("ledger_import_confirm_save_btn")
                             ) {
                                 Icon(Icons.Default.CheckCircle, contentDescription = null)
@@ -811,12 +838,15 @@ fun LedgerImportDialog(
                                         "منتخب ${selectedRows.size} انٹریاں کھاتہ میں شامل کریں",
                                         "Import ${selectedRows.size} Selected Entries"
                                     ),
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
                     }
                 }
+            }
             }
         }
     }
